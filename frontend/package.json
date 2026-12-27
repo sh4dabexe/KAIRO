@@ -1,0 +1,40 @@
+{
+  "name": "@kairo/frontend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "serve out -l tcp://localhost:3000",
+    "typecheck": "tsc --noEmit",
+    "android:sync": "npm run build && cap sync android"
+  },
+  "dependencies": {
+    "@kairo/shared": "file:../shared",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@neon/auth": "^0.10.0",
+    "@neon/realtime": "^0.3.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.96.0",
+    "motion": "^15.0.3",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-easy-crop": "^6.3.0",
+    "tailwind-merge": "^3.7.3"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "@types/node": "^26.6.12",
+    "prettier": "^3.10.3",
+    "@capacitor/cli": "^9.2.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^4.3.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "serve": "^14.2.8"
+  }
+}

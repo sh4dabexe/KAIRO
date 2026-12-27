@@ -1,0 +1,12 @@
+{
+  "name": "@kairo/shared",
+  "version": "0.1.0",
+  "private": true,
+  "exports": {
+    "./planner": "./planner.ts",
+    "./proposal": "./proposal.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,1090 @@
+"use client";
+import { useEffect, useState, useRef, FormEvent, ReactNode } from "react";
+import {
+  House,
+  Layers,
+  CalendarDays,
+  ChartNoAxesColumn,
+  Plus,
+  Clock3,
+  Check,
+  X,
+  Sparkles,
+  ChevronLeft,
+  ChevronRight,
+  ArrowRight,
+  LogOut,
+  Trash2,
+} from "lucide-react";
+import {
+  Goal,
+  Planner,
+  areas,
+  asDate,
+  iso,
+  move,
+  monthDays,
+  sample,
+  due,
+  newGoal,
+} from "@kairo/shared/planner";
+import { auth, request, watch } from "../lib/cloud";
+import { Avatar, Profile } from "./profile";
+import { Assistant } from "./assistant";
+import { Progress } from "./progress";
+import { sections } from "@kairo/shared/planner";
+import { FocusTimer } from "./timer";
+import { Art, Brand } from "./art";
+
+const tabs = ["Today", "Life areas", "Calendar", "Progress"];
+const days = [1, 2, 3, 4, 5, 6, 0];
+const label = (date: string) =>
+  asDate(date).toLocaleDateString("en", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+function Sheet({
+  children,
+  close,
+}: {
+  children: ReactNode;
+  close: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close();
+      }}
+    >
+      <div className="inside">
+        <div className="closeWrap">
+          <button aria-label="Close" className="x" onClick={close}>
+            <X />
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+export default function Home() {
+  useEffect(() => {
+    function bounce(event: MouseEvent) {
+      if (
+        !(event.target instanceof Element) ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      )
+        return;
+      const button = event.target.closest("button");
+      if (button)
+        button.animate(
+          [
+            { transform: "scale(.96) rotate(-1deg)" },
+            { transform: "scale(1.03) rotate(.75deg)", offset: 0.55 },
+            { transform: "scale(1)" },
+          ],
+          { duration: 285, easing: "ease-out" },
+        );
+    }
+    document.addEventListener("click", bounce, true);
+    return () => document.removeEventListener("click", bounce, true);
+  }, []);
+  const [screen, S] = useState("welcome"),
+    [today, T] = useState(iso()),
+    [date, D] = useState(today);
+  const [plan, P] = useState<Planner>({ name: "", goals: [] }),
+    [demo, M] = useState(false);
+  const [tab, B] = useState(0),
+    [area, A] = useState(-1),
+    [sheet, H] = useState(""),
+    [draft, G] = useState<Goal>();
+  const [error, E] = useState(""),
+    [busy, W] = useState(false),
+    [live, L] = useState("Connecting");
+  const [email, Email] = useState(""),
+    [undo, U] = useState<Planner>();
+  const editing = useRef(0),
+    rev = useRef(0),
+    session = useRef(0),
+    pending = useRef(false);
+  async function load() {
+    const id = session.current;
+    const r = await request("/planner");
+    if (id !== session.current || r.revision < rev.current) return;
+    rev.current = r.revision;
+    U(undefined);
+    if (r.planner) {
+      P(r.planner);
+      S("app");
+    } else S("name");
+  }
+  useEffect(() => {
+    let active = true;
+    auth
+      .getSession()
+      .then((r) => {
+        if (active && r.data?.user && session.current === 0)
+          load().catch((e) => E(e.message));
+      })
+      .catch(() => {});
+    const timer = setInterval(() => T(iso()), 30000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+  useEffect(() => {
+    if (screen !== "app" || demo) return;
+    L("Connecting");
+    return watch(
+      (n) => {
+        L("Live");
+        if (n > rev.current && !pending.current)
+          load().catch(() => L("Refresh needed"));
+      },
+      () => L("Live updates paused"),
+    );
+  }, [demo, screen]);
+  function close() {
+    H("");
+    E("");
+    G(undefined);
+  }
+  function nav(tab: number) {
+    B(tab);
+    A(-1);
+    D(today);
+    close();
+    window.scrollTo(0, 0);
+  }
+  function open(key: string) {
+    if (key === "profile") editing.current = rev.current;
+    E("");
+    H(key);
+  }
+  async function run(fn: () => Promise<void>) {
+    if (pending.current) return;
+    pending.current = true;
+    W(true);
+    E("");
+    try {
+      await fn();
+    } catch (e) {
+      E(e instanceof Error ? e.message : "Unable to connect.");
+    } finally {
+      pending.current = false;
+      W(false);
+    }
+  }
+  function save(next: Planner, assistant = false) {
+    return run(async () => {
+      if (!demo) {
+        const r = await request("/planner", {
+          revision: rev.current,
+          planner: next,
+        });
+        rev.current = r.revision;
+      }
+      U(assistant ? plan : undefined);
+      P(next);
+      S("app");
+      close();
+    });
+  }
+  function edit(g: Goal) {
+    editing.current = rev.current;
+    G(g);
+    open("edit");
+  }
+  function add(
+    daily: boolean,
+    a = area < 0 ? 2 : area,
+    when = tab === 2 ? date : today,
+  ) {
+    edit(newGoal(a, when, daily));
+  }
+  async function login(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const password = String(new FormData(e.currentTarget).get("password"));
+    session.current++;
+    await run(async () => {
+      const r =
+        screen === "signup"
+          ? await auth.signUp.email({ email, password, name: "KAIRO" })
+          : await auth.signIn.email({ email, password });
+      if (r.error)
+        throw Error(r.error.message || "Check your email and password.");
+      if (!(await auth.getSession()).data?.user) {
+        S("login");
+        E("Verify your email, then log in.");
+        return;
+      }
+      await load();
+    });
+  }
+  function logout() {
+    run(async () => {
+      if (!demo) {
+        const r = await auth.signOut();
+        if (r.error) throw Error("Sign out failed. Please retry.");
+      }
+      session.current++;
+      rev.current = 0;
+      P({ name: "", goals: [] });
+      M(false);
+      Email("");
+      U(undefined);
+      S("welcome");
+      nav(0);
+    });
+  }
+  const alert = error && <p role="alert">{error}</p>;
+  if (screen !== "app")
+    return (
+      <main className="welcome">
+        <div className="sky">
+          <Brand />
+          <div className="intro">
+            <h1>
+              {screen === "welcome"
+                ? "One day at a time."
+                : screen === "name"
+                  ? "What should we call you?"
+                  : screen === "login"
+                    ? "Welcome back."
+                    : "Create your account"}
+            </h1>
+            {screen === "welcome" && (
+              <p>Plan your day and track your habits.</p>
+            )}
+          </div>
+          <div className="scene" />
+        </div>
+        <div className="access">
+          {screen === "welcome" ? (
+            <>
+              <button
+                className="primary"
+                onClick={() => {
+                  E("");
+                  S("signup");
+                }}
+              >
+                Sign up <ArrowRight size={20} />
+              </button>
+              <button
+                className="secondary"
+                onClick={() => {
+                  E("");
+                  S("login");
+                }}
+              >
+                Log in
+              </button>
+              <button
+                onClick={() => {
+                  session.current++;
+                  M(true);
+                  P(sample(today));
+                  S("app");
+                  nav(0);
+                }}
+              >
+                Explore a sample day <ChevronRight size={16} />
+              </button>
+            </>
+          ) : screen === "name" ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const name = String(
+                  new FormData(e.currentTarget).get("name"),
+                ).trim();
+                if (name) save({ ...plan, name });
+              }}
+            >
+              <label>
+                Display name
+                <input
+                  name="name"
+                  placeholder="Your name"
+                  required
+                  maxLength={40}
+                  pattern=".*\S.*"
+                />
+              </label>
+              <button disabled={busy} className="primary">
+                Continue
+              </button>
+              <button type="button" onClick={logout}>
+                Sign out
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={login}>
+              <label>
+                Email
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => Email(e.target.value)}
+                  placeholder="you@example.com"
+                />
+              </label>
+              <label>
+                Password
+                <input
+                  type="password"
+                  name="password"
+                  required
+                  minLength={8}
+                  placeholder="At least 8 characters"
+                  autoComplete={
+                    screen === "login" ? "current-password" : "new-password"
+                  }
+                />
+              </label>
+              <button disabled={busy} className="primary">
+                {busy
+                  ? "Connecting…"
+                  : screen === "login"
+                    ? "Log in"
+                    : "Sign up"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  E("");
+                  S("welcome");
+                }}
+              >
+                Back
+              </button>
+            </form>
+          )}
+          {alert}
+        </div>
+      </main>
+    );
+  const { name, goals } = plan;
+  const selected = tab === 2 ? date : today;
+  const list = goals.filter((g) => due(g, selected));
+  const count = list.filter((g) => g.done.includes(selected)).length;
+  const pct = list.length ? Math.round((count * 100) / list.length) : 0;
+  const hour = new Date().getHours();
+  const tiles = (
+    <div className="tiles">
+      {areas.map((a, i) => (
+        <button
+          key={i}
+          onClick={() => {
+            nav(1);
+            A(i);
+          }}
+        >
+          <Art area={i} />
+          {a.label}
+        </button>
+      ))}
+    </div>
+  );
+  function row(g: Goal, day: string) {
+    const done = g.done.includes(day);
+    return (
+      <div
+        className={
+          "task " + (done ? "done " : "") + (g.days.length ? "" : "timed")
+        }
+        key={g.id}
+      >
+        <button
+          className="check"
+          aria-label={(done ? "Undo " : "Complete ") + g.title}
+          aria-pressed={done}
+          disabled={busy}
+          onClick={() =>
+            save({
+              ...plan,
+              goals: goals.map((x) =>
+                x.id !== g.id
+                  ? x
+                  : {
+                      ...x,
+                      done: done
+                        ? x.done.filter((v) => v !== day)
+                        : [...x.done, day],
+                    },
+              ),
+            })
+          }
+        >
+          <span>{done && <Check size={16} strokeWidth={3} />}</span>
+        </button>
+        <button
+          className="title"
+          onClick={() => (g.until ? open("archived") : edit(g))}
+        >
+          {!g.days.length && (
+            <small>
+              <Clock3 size={17} />
+              {day < selected ? label(day) : g.time || "All day"}
+            </small>
+          )}
+          <span>
+            {g.title}
+            {(g.minutes || g.client) && (
+              <em>
+                {[g.client, g.minutes && g.minutes + " min"]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </em>
+            )}
+          </span>
+          {g.days.length > 0 && g.time && <small>{g.time}</small>}
+        </button>
+        {!done && !!g.minutes && (
+          <FocusTimer
+            key={day + g.id + g.minutes}
+            title={g.title}
+            minutes={g.minutes}
+          />
+        )}
+      </div>
+    );
+  }
+
+  function checklist(daily: boolean) {
+    const items = list
+      .filter((g) => !!g.days.length === daily)
+      .sort((a, b) =>
+        daily
+          ? Number(b.plan === "DSA") - Number(a.plan === "DSA")
+          : a.time.localeCompare(b.time),
+      );
+    const late =
+      tab === 0 && !daily
+        ? goals.filter(
+            (g) => !g.days.length && g.date < today && !g.done.length,
+          )
+        : [];
+    return (
+      <section>
+        <div className="line">
+          <h2>
+            {daily
+              ? tab === 0
+                ? "Today's goals"
+                : "Daily goals"
+              : "Scheduled"}
+          </h2>
+          <button
+            aria-label={daily ? "Add daily goal" : "Add scheduled goal"}
+            className="plus"
+            onClick={() => add(daily)}
+          >
+            <Plus />
+          </button>
+        </div>
+        {items.map((g) => row(g, selected))}
+        {!items.length && (
+          <button className="empty" onClick={() => add(daily)}>
+            {daily ? "Add a daily goal" : "Schedule a task"}
+          </button>
+        )}
+        {!!late.length && (
+          <>
+            <p>Overdue</p>
+            {late.map((g) => row(g, g.date))}
+          </>
+        )}
+      </section>
+    );
+  }
+  const month = monthDays(date);
+  const stats = month.map((d) => {
+    const all = goals.filter((g) => due(g, d) && g.days.length);
+    return {
+      total: all.length,
+      done: all.filter((g) => g.done.includes(d)).length,
+    };
+  });
+  function shift(n: number) {
+    const d = asDate(month[0]);
+    d.setMonth(d.getMonth() + n);
+    D(iso(d));
+  }
+  const calendar = (
+    <section>
+      <div className="line">
+        <button aria-label="Previous month" onClick={() => shift(-1)}>
+          <ChevronLeft />
+        </button>
+        <h2>
+          {asDate(date).toLocaleDateString("en", {
+            month: "long",
+            year: "numeric",
+          })}
+        </h2>
+        <button aria-label="Next month" onClick={() => shift(1)}>
+          <ChevronRight />
+        </button>
+      </div>
+      <div className="grid">
+        {"MTWTFSS".split("").map((d, i) => (
+          <small key={i}>{d}</small>
+        ))}
+        {month.map((d, i) => (
+          <button
+            key={d}
+            style={{
+              gridColumnStart: i === 0 ? asDate(d).getDay() || 7 : undefined,
+            }}
+            className={
+              date === d
+                ? "chosen"
+                : stats[i].total && stats[i].done === stats[i].total
+                  ? "complete"
+                  : ""
+            }
+            onClick={() => {
+              D(d);
+              B(2);
+            }}
+          >
+            {i + 1}
+            {goals.some((g) => due(g, d)) && <b />}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+  const addPanel = (
+    <div className="split">
+      <button className="primary" onClick={() => add(true)}>
+        Daily goal
+      </button>
+      <button className="secondary" onClick={() => add(false)}>
+        Scheduled task
+      </button>
+    </div>
+  );
+  const existing = goals.find((g) => g.id === draft?.id);
+  return (
+    <main
+      className={"app " + (tab === 0 ? "home" : "inner")}
+      data-theme={plan.theme ?? "Horizon"}
+    >
+      <div className="panel">
+        <header className="sky">
+          <div className="line">
+            <Brand />
+            <button
+              className="avatar"
+              aria-label="Profile"
+              onClick={() => open("profile")}
+            >
+              <Avatar {...plan} />
+            </button>
+          </div>
+          <h1>
+            {tab === 0
+              ? "Good " +
+                (hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening") +
+                ", " +
+                name
+              : area >= 0
+                ? areas[area].title
+                : tabs[tab]}
+          </h1>
+          <div className="date">
+            {label(today)}
+            {demo ? " · Sample day" : ""}
+          </div>
+          {tab === 0 && (
+            <>
+              <button
+                className="summary"
+                onClick={() => nav(3)}
+                aria-label="View progress"
+              >
+                <span className="score">
+                  {pct}
+                  <sup>%</sup>
+                </span>
+                <span className="fraction">
+                  <strong>
+                    {count} of {list.length}
+                  </strong>
+                  Today's progress
+                </span>
+              </button>
+              <div className="track">
+                <div style={{ width: pct + "%" }} />
+              </div>
+            </>
+          )}
+          <div className="scene" />
+        </header>
+      </div>
+      <article key={tab}>
+        {alert && !sheet && alert}
+        {tab === 0 && (
+          <>
+            {checklist(true)}
+            {checklist(false)}
+          </>
+        )}
+        {tab === 1 &&
+          (area < 0 ? (
+            <>
+              <h2>Choose an area</h2>
+              {tiles}
+              <h2>All plans</h2>
+              {goals
+                .filter((g) => !g.until)
+                .map((g) => (
+                  <button key={g.id} className="item" onClick={() => edit(g)}>
+                    {g.title}
+                    <small>{g.plan}</small>
+                  </button>
+                ))}
+              {addPanel}
+            </>
+          ) : (
+            <>
+              <div className="line">
+                <button className="back" onClick={() => A(-1)}>
+                  <ChevronLeft size={18} />
+                  All areas
+                </button>
+                <button className="newSection" onClick={() => open("section")}>
+                  <Plus size={17} /> New section
+                </button>
+              </div>
+              {sections(plan, area).map((p) => (
+                <section className="surface" key={p}>
+                  <div className="line">
+                    <h2>{p}</h2>
+                    <button
+                      aria-label={"Add " + p}
+                      className="plus"
+                      onClick={() =>
+                        edit({
+                          ...newGoal(area, today, area < 2 || p === "DSA"),
+                          plan: p,
+                        })
+                      }
+                    >
+                      <Plus />
+                    </button>
+                  </div>
+                  {goals
+                    .filter((g) => g.area === area && g.plan === p && !g.until)
+                    .map((g) => (
+                      <button
+                        className="item"
+                        key={g.id}
+                        onClick={() => edit(g)}
+                      >
+                        {g.title}
+                        <small>
+                          {g.days.length ? "Repeating" : label(g.date)}
+                        </small>
+                      </button>
+                    ))}
+                </section>
+              ))}
+            </>
+          ))}
+        {tab === 2 && (
+          <>
+            {calendar}
+            <h2>{label(date)}</h2>
+            {checklist(true)}
+            {checklist(false)}
+          </>
+        )}
+        {tab === 3 && (
+          <Progress
+            goals={goals}
+            today={today}
+            go={(d) => {
+              D(d);
+              B(2);
+              window.scrollTo(0, 0);
+            }}
+          />
+        )}
+      </article>
+      {undo && (
+        <div className="undo">
+          Plan updated{" "}
+          <button disabled={busy} onClick={() => save(undo)}>
+            Undo
+          </button>
+          <button aria-label="Dismiss" onClick={() => U(undefined)}>
+            <X size={17} />
+          </button>
+        </div>
+      )}
+      <button
+        aria-label="Ask KAIRO"
+        className="ask"
+        onClick={() => open("chat")}
+      >
+        <Sparkles fill="currentColor" />
+      </button>
+      <nav style={{ "--tab": tab } as React.CSSProperties}>
+        <i aria-hidden />
+        {[House, Layers, CalendarDays, ChartNoAxesColumn].map((Icon, i) => (
+          <button
+            key={i}
+            aria-current={i === tab ? "page" : undefined}
+            onClick={() => nav(i)}
+          >
+            <Icon
+              size={23}
+              fill={i === tab && i === 0 ? "currentColor" : "none"}
+            />
+            {tabs[i]}
+          </button>
+        ))}
+      </nav>
+      {sheet && (
+        <Sheet key={sheet} close={close}>
+          {sheet === "archived" && (
+            <>
+              <h2>Past routine</h2>
+              <p>
+                This version is archived. Use its checkbox to correct a previous
+                completion.
+              </p>
+            </>
+          )}
+          {sheet === "profile" && (
+            <Profile
+              plan={plan}
+              live={live}
+              demo={demo}
+              logout={logout}
+              busy={busy}
+              save={(next) => {
+                if (editing.current !== rev.current) {
+                  E("Your plan changed. Reopen Profile.");
+                  return;
+                }
+                save(next);
+              }}
+            />
+          )}
+          {sheet === "section" && (
+            <>
+              <h2>New section</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const name = String(
+                    new FormData(e.currentTarget).get("section"),
+                  ).trim();
+                  if (
+                    !name ||
+                    sections(plan, area).some(
+                      (p) => p.toLowerCase() === name.toLowerCase(),
+                    )
+                  ) {
+                    E("Choose a unique section name.");
+                    return;
+                  }
+                  save({
+                    ...plan,
+                    sections: [...(plan.sections ?? []), { area, name }],
+                  });
+                }}
+              >
+                <label>
+                  {areas[area].title}
+                  <input
+                    name="section"
+                    required
+                    maxLength={48}
+                    placeholder="Section name"
+                  />
+                </label>
+                <button className="primary" disabled={busy}>
+                  Create section
+                </button>
+              </form>
+            </>
+          )}
+          {sheet === "chat" && (
+            <Assistant
+              plan={plan}
+              demo={demo}
+              today={today}
+              revision={rev.current}
+              busy={busy}
+              apply={(p) => save(p, true)}
+            />
+          )}
+          {sheet === "edit" && draft && (
+            <>
+              <h2>{existing ? "Edit goal" : "New goal"}</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!draft.title.trim()) {
+                    E("Enter a goal title.");
+                    return;
+                  }
+                  if (editing.current !== rev.current) {
+                    E(
+                      "This plan changed in another window. Close and reopen the goal.",
+                    );
+                    return;
+                  }
+                  const updated = { ...draft, title: draft.title.trim() };
+                  if (existing && !updated.days.length && existing.done.length)
+                    updated.done = [updated.date];
+                  if (
+                    existing &&
+                    existing.days.length &&
+                    existing.date < today
+                  ) {
+                    const prior = {
+                      ...existing,
+                      until: today,
+                      done: existing.done.filter((d) => d < today),
+                    };
+                    const future = {
+                      ...updated,
+                      id: crypto.randomUUID(),
+                      date: today,
+                      done: updated.done.filter(
+                        (d) =>
+                          d >= today &&
+                          updated.days.includes(asDate(d).getDay()),
+                      ),
+                    };
+                    save({
+                      ...plan,
+                      goals: [
+                        ...goals.filter((g) => g.id !== existing.id),
+                        prior,
+                        future,
+                      ],
+                    });
+                  } else
+                    save({
+                      ...plan,
+                      goals: existing
+                        ? goals.map((g) => (g.id === draft.id ? updated : g))
+                        : [...goals, updated],
+                    });
+                }}
+              >
+                <label>
+                  Goal
+                  <input
+                    required
+                    maxLength={120}
+                    value={draft.title}
+                    placeholder="What do you want to do?"
+                    onChange={(e) => G({ ...draft, title: e.target.value })}
+                  />
+                </label>
+                {area >= 0 ? (
+                  <p className="context">{draft.plan}</p>
+                ) : (
+                  <label>
+                    Section
+                    <select
+                      value={draft.area + ":" + draft.plan}
+                      onChange={(e) => {
+                        const a = Number(e.target.value[0]);
+                        G({
+                          ...draft,
+                          area: a,
+                          plan: e.target.value.slice(2),
+                          client: a === 3 ? draft.client : undefined,
+                        });
+                      }}
+                    >
+                      {areas.map((a, i) => (
+                        <optgroup key={i} label={a.label}>
+                          {sections(plan, i).map((p) => (
+                            <option key={p} value={i + ":" + p}>
+                              {p}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <label>
+                  Schedule
+                  <select
+                    disabled={!!existing}
+                    value={draft.days.length ? "daily" : "once"}
+                    onChange={(e) =>
+                      G({
+                        ...draft,
+                        days: e.target.value === "daily" ? days : [],
+                      })
+                    }
+                  >
+                    <option value="daily">Repeating</option>
+                    <option value="once">One time</option>
+                  </select>
+                </label>
+                {!!draft.days.length && (
+                  <div className="grid">
+                    {days.map((d) => (
+                      <button
+                        type="button"
+                        key={d}
+                        className={draft.days.includes(d) ? "chosen" : ""}
+                        onClick={() =>
+                          G({
+                            ...draft,
+                            days: draft.days.includes(d)
+                              ? draft.days.length === 1
+                                ? draft.days
+                                : draft.days.filter((x) => x !== d)
+                              : [...draft.days, d],
+                          })
+                        }
+                      >
+                        {"SMTWTFS"[d]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="split">
+                  <label>
+                    {draft.days.length ? "Start date" : "Date"}
+                    <input
+                      required
+                      type="date"
+                      disabled={
+                        !!existing?.days.length && existing.date < today
+                      }
+                      value={
+                        existing?.days.length && existing.date < today
+                          ? today
+                          : draft.date
+                      }
+                      onChange={(e) => G({ ...draft, date: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Time
+                    <input
+                      type="time"
+                      value={draft.time}
+                      onChange={(e) => G({ ...draft, time: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <div className={draft.area === 3 ? "split" : ""}>
+                  <label>
+                    Duration (minutes)
+                    <input
+                      type="number"
+                      min={1}
+                      max={1440}
+                      placeholder="Optional"
+                      value={draft.minutes ?? ""}
+                      onChange={(e) =>
+                        G({
+                          ...draft,
+                          minutes: e.target.value ? +e.target.value : undefined,
+                        })
+                      }
+                    />
+                  </label>
+                  {draft.area === 3 && (
+                    <label>
+                      Client
+                      <input
+                        maxLength={80}
+                        value={draft.client ?? ""}
+                        placeholder="Optional"
+                        onChange={(e) =>
+                          G({ ...draft, client: e.target.value })
+                        }
+                      />
+                    </label>
+                  )}
+                </div>
+                <label>
+                  Notes
+                  <textarea
+                    rows={3}
+                    value={draft.notes}
+                    maxLength={1200}
+                    placeholder={
+                      [
+                        "Sets, reps or food quantity",
+                        "Duration or routine",
+                        "Subject, topic or problem link",
+                        "Client, fee or deliverable",
+                      ][draft.area]
+                    }
+                    onChange={(e) => G({ ...draft, notes: e.target.value })}
+                  />
+                </label>
+                {existing && !!draft.days.length && (
+                  <small>Routine changes apply from today forward.</small>
+                )}
+                <button className="primary" disabled={busy}>
+                  Save goal
+                </button>
+                {existing && (
+                  <button
+                    type="button"
+                    className="danger"
+                    disabled={busy}
+                    onClick={() => {
+                      if (editing.current !== rev.current) {
+                        E("Close and reopen the goal to see recent changes.");
+                        return;
+                      }
+                      if (existing.days.length) {
+                        save({
+                          ...plan,
+                          goals: goals.map((g) =>
+                            g.id === draft.id ? { ...g, until: today } : g,
+                          ),
+                        });
+                        return;
+                      }
+                      if (confirm("Remove this goal and its history?"))
+                        save({
+                          ...plan,
+                          goals: goals.filter((g) => g.id !== draft.id),
+                        });
+                    }}
+                  >
+                    <Trash2 size={18} />{" "}
+                    {existing.days.length ? "Stop routine" : "Delete goal"}
+                  </button>
+                )}
+              </form>
+            </>
+          )}
+          {alert}
+        </Sheet>
+      )}
+    </main>
+  );
+}
