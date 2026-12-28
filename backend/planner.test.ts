@@ -174,6 +174,49 @@ test("literal multiline sleep request becomes one local proposal with no network
   assert.equal(review.next.goals.length, 2);
   assert.equal(sample.goals.length, 1);
 });
+test("informal goal requests work without a Gemini response", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", () => {
+    throw Error("unexpected network");
+  });
+  for (const prompt of [
+    "add today gail to sleep at 9pm",
+    "add today's goal to sleep at 9 pm",
+    "add a goal for today: sleep at 21:00",
+    "schedule my task to go to bed tonight at 9PM",
+  ]) {
+    const proposal = await draft("", "", sample, {
+      today,
+      now: "14:00",
+      zone: "Asia/Kolkata",
+      revision: 1,
+      prompt,
+    });
+    assert.deepEqual(proposal.actions, [
+      {
+        kind: "create",
+        title: "Sleep",
+        area: 0,
+        plan: "Sleep",
+        date: today,
+        time: "21:00",
+        days: [],
+      },
+    ]);
+    assert.equal(preview(sample, proposal, today).changes.length, 1);
+  }
+  assert.equal(network.mock.callCount(), 0);
+  assert.equal(
+    quickSchedule("add a task to call Gail tomorrow at 9 pm", today),
+    undefined,
+  );
+  for (const prompt of [
+    "add a goal to not sleep at 9pm",
+    "add sleep and walk at 9pm",
+    "schedule a team meeting on Friday at 3pm",
+    "add task to move sleep to 9pm",
+  ])
+    assert.equal(quickSchedule(prompt, today), undefined);
+});
 test("local times, durations, recurrence and clarification", () => {
   const task = (p: string) => quickSchedule(p, "2028-02-29")?.actions[0];
   assert.equal(task("Sleep tomorrow at 12am")?.date, "2028-03-01");
@@ -245,6 +288,43 @@ test("Gemini only returns validated scheduling operations, never free-form answe
     response = { intent: "schedule", actions: [action] };
     await assert.rejects(run(), /valid schedule/);
   }
+});
+test("one transient Gemini failure retries without changing the requested action", async (t) => {
+  const calls = t.mock.method(globalThis, "fetch", async () => {
+    if (calls.mock.callCount() === 0) {
+      return new Response(null, {
+        status: 503,
+        headers: { "Retry-After": "0" },
+      });
+    }
+    return Response.json({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  intent: "schedule",
+                  actions: [
+                    { kind: "edit", id: sample.goals[0].id, time: "10:00" },
+                  ],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    });
+  });
+  const result = await draft("test", "models/gemini-flash", sample, {
+    today,
+    now: "07:00",
+    zone: "UTC",
+    revision: 1,
+    prompt: "Schedule a team meeting with the design group at 10 am",
+  });
+  assert.equal(calls.mock.callCount(), 2);
+  assert.equal(result.actions[0].time, "10:00");
 });
 test("quota and blocked responses have distinct messages", async (t) => {
   const query = {

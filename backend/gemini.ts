@@ -31,17 +31,35 @@ export function openKey(value: string, owner: string) {
 }
 export class GeminiError extends Error {}
 async function google(key: string, path: string, body?: object) {
-  const r = await fetch(root + path, {
-    method: body ? "POST" : "GET",
-    headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(25000),
-  }).catch(() => {
-    throw new GeminiError(
-      "Gemini didn’t respond. Check your connection and try again.",
+  const signal = AbortSignal.timeout(25000);
+  const send = () =>
+    fetch(root + path, {
+      method: body ? "POST" : "GET",
+      headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+      signal,
+    }).catch(() => {
+      throw new GeminiError(
+        "Gemini didn’t respond. Check your connection and try again.",
+      );
+    });
+  let r = await send();
+  // Retry one transient provider error within the same time budget. Never
+  // replay a rejected key, quota error, blocked prompt or invalid request.
+  if ([500, 502, 503, 504].includes(r.status)) {
+    const delay = Number(r.headers.get("retry-after") ?? 1);
+    if (delay >= 0 && delay <= 3) {
+      await r.body?.cancel();
+      await new Promise((resolve) => setTimeout(resolve, delay * 1000));
+      r = await send();
+    }
+  }
+  if (!r.ok) {
+    console.warn(
+      "Gemini request failed",
+      body ? "schedule" : "models",
+      r.status,
     );
-  });
-  if (!r.ok)
     throw new GeminiError(
       r.status === 429
         ? "Gemini quota reached. Try again later."
@@ -51,8 +69,9 @@ async function google(key: string, path: string, body?: object) {
             ? "Your Gemini model is unavailable. Reconnect your key to choose a current model."
             : r.status === 400
               ? "Gemini rejected this schedule request. Try a shorter task or reconnect your key."
-              : "Gemini is unavailable. Please try again later.",
+              : "Gemini is unavailable. Try one task with a time, like “Add sleep at 9 pm”, or retry later.",
     );
+  }
   return r.json();
 }
 export async function chooseModel(key: string) {

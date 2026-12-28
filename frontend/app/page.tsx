@@ -18,6 +18,7 @@ import {
   CircleCheck,
   LoaderCircle,
   LockKeyhole,
+  LogOut,
   Trash2,
 } from "lucide-react";
 import {
@@ -32,6 +33,14 @@ import {
   newGoal,
 } from "@kairo/shared/planner";
 import { auth, request, watch } from "../lib/cloud";
+import {
+  personalPlan,
+  readSignup,
+  rememberSignup,
+  initialImport,
+  type SampleSession,
+  type SignupDraft,
+} from "../lib/sample";
 import { Avatar, Profile } from "./profile";
 import { Assistant } from "./assistant";
 import { Progress } from "./progress";
@@ -90,7 +99,9 @@ export default function Home() {
     [today, T] = useState(iso()),
     [date, D] = useState(today);
   const [plan, P] = useState<Planner>({ name: "", goals: [] }),
-    [demo, M] = useState(false);
+    [sampleSession, setSampleSession] = useState<SampleSession | null>(null);
+  const demo = sampleSession !== null;
+  const transfer = useRef<SignupDraft | null>(null);
   const [tab, B] = useState(0),
     [area, A] = useState(-1),
     [sheet, H] = useState(""),
@@ -104,10 +115,32 @@ export default function Home() {
     rev = useRef(0),
     session = useRef(0),
     pending = useRef(false);
-  async function load() {
+  function clearTransfer() {
+    transfer.current = null;
+    rememberSignup(null);
+  }
+  async function load(owner?: string) {
     const id = session.current;
     const r = await request("/planner");
     if (id !== session.current || r.revision < rev.current) return;
+    if (owner) {
+      const draft = transfer.current ?? readSignup();
+      const imported = initialImport(draft, owner, r);
+      if (imported) {
+        // Insert only. A concurrent save returns a conflict instead of being overwritten.
+        const saved = await request("/planner", {
+          revision: 0,
+          planner: imported,
+        });
+        if (id !== session.current) return;
+        r.planner = imported;
+        r.revision = saved.revision;
+      }
+      if (draft) clearTransfer();
+      setSampleSession(null);
+      nav(0);
+      if (!r.planner) P({ name: "", goals: [] });
+    }
     rev.current = r.revision;
     U(undefined);
     if (r.planner) {
@@ -130,7 +163,7 @@ export default function Home() {
         S("welcome");
         return;
       }
-      await load();
+      await load(data.user.id);
     } catch (err) {
       if (id !== session.current) return;
       E(err instanceof Error ? err.message : "Unable to restore your session.");
@@ -215,9 +248,27 @@ export default function Home() {
   ) {
     edit(newGoal(a, when, daily));
   }
+  function sampleAuth(next: "login" | "signup") {
+    close();
+    S(next);
+    window.scrollTo(0, 0);
+  }
+  function exitSample() {
+    if (sampleSession && plan !== sampleSession.original) open("exit");
+    else logout();
+  }
   async function login(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const password = String(new FormData(e.currentTarget).get("password"));
+    const fields = new FormData(e.currentTarget);
+    const password = String(fields.get("password"));
+    const newPlan =
+      screen === "signup" && sampleSession
+        ? personalPlan(
+            sampleSession,
+            plan,
+            String(fields.get("name") ?? "").trim(),
+          )
+        : null;
     session.current++;
     await run(async () => {
       const r =
@@ -225,7 +276,7 @@ export default function Home() {
           ? await auth.signUp.email({
               email: email.trim(),
               password,
-              name: "KAIRO",
+              name: newPlan?.name ?? "KAIRO",
             })
           : await auth.signIn.email({
               email: email.trim(),
@@ -234,6 +285,10 @@ export default function Home() {
             });
       if (r.error)
         throw Error(r.error.message || "Check your email and password.");
+      if (newPlan && r.data?.user?.id) {
+        transfer.current = { owner: r.data.user.id, planner: newPlan };
+        rememberSignup(transfer.current);
+      }
       const current = await auth.getSession();
       if (current.error) {
         S("retry");
@@ -249,7 +304,7 @@ export default function Home() {
         return;
       }
       try {
-        await load();
+        await load(current.data.user.id);
       } catch (e) {
         S("retry");
         throw e;
@@ -265,7 +320,8 @@ export default function Home() {
       session.current++;
       rev.current = 0;
       P({ name: "", goals: [] });
-      M(false);
+      setSampleSession(null);
+      clearTransfer();
       Email("");
       U(undefined);
       S("welcome");
@@ -346,8 +402,9 @@ export default function Home() {
               <button
                 onClick={() => {
                   session.current++;
-                  M(true);
-                  P(sample(today));
+                  const original = sample(today);
+                  setSampleSession({ original, day: today });
+                  P(original);
                   S("app");
                   nav(0);
                 }}
@@ -386,6 +443,36 @@ export default function Home() {
             </form>
           ) : (
             <form key={screen} onSubmit={login}>
+              {sampleSession && screen === "signup" && (
+                <>
+                  <p className="transferHint">
+                    We’ll save your tasks, edits and profile settings. Untouched
+                    examples stay in the sample.
+                  </p>
+                  <label>
+                    Display name
+                    <input
+                      name="name"
+                      autoComplete="nickname"
+                      defaultValue={
+                        plan.name === sampleSession.original.name
+                          ? ""
+                          : plan.name
+                      }
+                      placeholder="Your name"
+                      required
+                      maxLength={40}
+                      pattern=".*\S.*"
+                    />
+                  </label>
+                </>
+              )}
+              {demo && screen === "login" && !transfer.current && (
+                <p className="transferHint">
+                  Logging in opens your existing planner and discards the
+                  sample. Sign up to keep your changes in a new account.
+                </p>
+              )}
               <label>
                 Email
                 <input
@@ -425,12 +512,13 @@ export default function Home() {
               </button>
               <button
                 type="button"
+                disabled={busy}
                 onClick={() => {
                   E("");
-                  S("welcome");
+                  S(demo ? "app" : "welcome");
                 }}
               >
-                Back
+                {demo ? "Back to sample" : "Back"}
               </button>
             </form>
           )}
@@ -649,20 +737,43 @@ export default function Home() {
   const existing = goals.find((g) => g.id === draft?.id);
   return (
     <main
-      className={"app " + (tab === 0 ? "home" : "inner")}
+      className={
+        "app " + (demo ? "sample " : "") + (tab === 0 ? "home" : "inner")
+      }
       data-theme={plan.theme ?? "Horizon"}
     >
       <div className="panel">
         <header className="sky">
           <div className="line">
             <Brand />
-            <button
-              className="avatar"
-              aria-label="Profile"
-              onClick={() => open("profile")}
-            >
-              <Avatar {...plan} />
-            </button>
+            <div className="accountActions">
+              {demo && (
+                <>
+                  <button
+                    className="sampleExit"
+                    disabled={busy}
+                    onClick={exitSample}
+                  >
+                    <LogOut size={16} />
+                    Exit
+                  </button>
+                  <button
+                    className="sampleJoin"
+                    disabled={busy}
+                    onClick={() => sampleAuth("signup")}
+                  >
+                    Sign up
+                  </button>
+                </>
+              )}
+              <button
+                className="avatar"
+                aria-label="Profile"
+                onClick={() => open("profile")}
+              >
+                <Avatar {...plan} />
+              </button>
+            </div>
           </div>
           <h1>
             {tab === 0
@@ -873,7 +984,7 @@ export default function Home() {
               plan={plan}
               live={live}
               demo={demo}
-              logout={logout}
+              logout={demo ? exitSample : logout}
               busy={busy}
               save={(next) => {
                 if (editing.current !== rev.current) {
@@ -923,6 +1034,24 @@ export default function Home() {
               </form>
             </>
           )}
+          {sheet === "exit" && demo && (
+            <>
+              <h2>Keep your changes?</h2>
+              <p>
+                Your sample is temporary. Sign up to save your tasks and
+                settings, or exit to discard them.
+              </p>
+              <button className="primary" onClick={() => sampleAuth("signup")}>
+                Sign up and save
+              </button>
+              <button className="secondary" onClick={close}>
+                Keep exploring
+              </button>
+              <button className="danger" onClick={logout}>
+                Exit without saving
+              </button>
+            </>
+          )}
           {sheet === "locked" && (
             <>
               <h2>
@@ -930,24 +1059,15 @@ export default function Home() {
                 Ask Kairo
               </h2>
               <p>
-                Create an account or log in to schedule tasks with Ask Kairo.
-                Your sample day won’t be saved.
+                Sign up to save your changes and unlock scheduling. Log in to
+                open an existing planner.
               </p>
-              {["signup", "login"].map((next, i) => (
-                <button
-                  key={next}
-                  className={i ? "secondary" : "primary"}
-                  onClick={() => {
-                    session.current++;
-                    M(false);
-                    P({ name: "", goals: [] });
-                    nav(0);
-                    S(next);
-                  }}
-                >
-                  {i ? "Log in" : "Create account"}
-                </button>
-              ))}
+              <button className="primary" onClick={() => sampleAuth("signup")}>
+                Sign up and save
+              </button>
+              <button className="secondary" onClick={() => sampleAuth("login")}>
+                Log in
+              </button>
             </>
           )}
           {sheet === "chat" && !demo && (

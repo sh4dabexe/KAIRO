@@ -173,10 +173,10 @@ export function quickSchedule(
     )
   )
     return { actions: [], message: schedulingOnly };
-  phrase = phrase.replace(
-    /^(?:please )?(?:(?:schedule|add|create|plan|set)(?: (?:a |the )?task)?|remind me to)\b[\s:,-]*/i,
-    "",
-  );
+  const command =
+    /^(?:please )?(?:schedule|add|create|plan|set|remind me to)\b[\s:,-]*/i;
+  const creating = command.test(phrase);
+  phrase = phrase.replace(command, "");
   const clocks = [
     ...phrase.matchAll(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/gi),
   ];
@@ -189,7 +189,7 @@ export function quickSchedule(
   const time = String(h).padStart(2, "0") + ":" + (minute ?? "00");
   phrase = phrase.replace(raw, " ");
   const daysFound = [
-    ...phrase.matchAll(/\b(?:for )?(today|tonight|tomorrow)\b/gi),
+    ...phrase.matchAll(/\b(?:for )?(today|tonight|tomorrow)(?:['’]s)?\b/gi),
   ];
   if (daysFound.length > 1) return;
   const date =
@@ -212,11 +212,18 @@ export function quickSchedule(
     : undefined;
   if (duration) phrase = phrase.replace(duration[0], " ");
   if (minutes !== undefined && (minutes < 1 || minutes > 1440)) return;
-  const title = phrase
+  let title = phrase
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/^[:,-]\s*/, "")
-    .replace(/^(?:a |to )/i, "");
+    .replace(/^[:,-]\s*/, "");
+  if (creating) {
+    // Only interpret a typo like “gail” in a goal prefix, never inside a title.
+    title = title.replace(
+      /^(?:(?:a|the|my) )?(?:task|goal|(?:gail|gaol|goel)(?= to ))\b[\s:,-]*/i,
+      "",
+    );
+  }
+  title = title.replace(/^(?:a |to )/i, "");
   if (!title) return { message: clarify, actions: [] };
   const tasks: [RegExp, number, string, string?][] = [
     [
