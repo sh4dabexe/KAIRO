@@ -441,7 +441,7 @@ export default function Home() {
           {screen !== "name" && (
             <button
               type="button"
-              className="googleLogin"
+              className="secondary googleLogin"
               disabled={busy}
               onClick={googleLogin}
             >

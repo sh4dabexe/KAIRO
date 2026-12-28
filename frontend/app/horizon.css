@@ -247,10 +247,15 @@
   position: relative;
 }
 .access > button.googleLogin {
-  background: white;
-  color: #1f2937;
-  gap: 12px;
-  min-height: 48px;
+  gap: 10px;
+}
+.googleLogin svg {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 3px;
+  border-radius: 50%;
+  background: #fff;
 }
 .access > button:last-of-type:not(.googleLogin),
 .access form > button:last-child:not(.primary) {
