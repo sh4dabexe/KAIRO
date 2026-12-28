@@ -907,6 +907,7 @@ summary strong {
   margin-top: 6px;
 }
 .example {
+  white-space: pre-line;
   justify-content: space-between;
   font-weight: 610;
   font-size: 0.91rem;

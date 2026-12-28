@@ -12,6 +12,7 @@ import {
   preview,
   proposals,
   quickSchedule,
+  reviewTasks,
   schedulingOnly,
 } from "@kairo/shared/proposal";
 import { seal, openKey, chooseModel, draft } from "./gemini";
@@ -216,6 +217,68 @@ test("informal goal requests work without a Gemini response", async (t) => {
     "add task to move sleep to 9pm",
   ])
     assert.equal(quickSchedule(prompt, today), undefined);
+});
+test("three dated lines become separate goals without Gemini or fabricated times", async () => {
+  const input =
+    "file submission on 1 jan\nghumne jana on 28 feb\nmid sem 15 feb";
+  let calls = 0;
+  const out = await reviewTasks(
+    { name: "Test", goals: [] },
+    input,
+    "2026-12-28",
+    async () => {
+      calls++;
+      throw Error("offline");
+    },
+  );
+  assert.equal(calls, 0);
+  assert.equal(out.count, 3);
+  assert.equal(new Set(out.next.goals.map((g) => g.id)).size, 3);
+  assert.deepEqual(
+    out.next.goals.map((g) => [g.title, g.date, g.time]),
+    [
+      ["File submission", "2027-01-01", ""],
+      ["Ghumne jana", "2027-02-28", ""],
+      ["Mid sem", "2027-02-15", ""],
+    ],
+  );
+});
+test("mixed lists preserve valid rows and flag invalid dates and failed requests", async () => {
+  const out = await reviewTasks(
+    sample,
+    "1. Walk tomorrow at 7am\n- Exam 31 feb\nMove study to next Monday\n• Lunch Jan 1, 2029 at 12 PM",
+    today,
+    async () => {
+      throw Error("offline");
+    },
+  );
+  assert.equal(out.skipped.length, 2);
+  assert.match(out.skipped[0], /31 feb/);
+  assert.match(out.skipped[1], /offline/);
+  assert.equal(out.next.goals.at(-1)?.time, "12:00");
+  assert.equal(out.next.goals.at(-1)?.date, "2029-01-01");
+  assert.equal(sample.goals.length, 1);
+  assert.equal(
+    quickSchedule("Exam 29 feb", "2028-03-01")?.actions[0].date,
+    "2032-02-29",
+  );
+});
+test("inline lists detect conflicts and preserve wrapped single requests", async () => {
+  const local = (s: string) =>
+    reviewTasks(sample, s, today, async () => {
+      throw Error("offline");
+    });
+  const result = await local("Walk at 9pm and sleep at 9pm");
+  assert.equal(result.changes.length, 2);
+  assert.match(result.warnings[0], /Time conflict/);
+  assert.equal(
+    (await local("schedule task for today\nsleeping at 9pm")).count,
+    1,
+  );
+  assert.equal(
+    (await local("Submit file on 1 jan, mid sem 15 feb; trip 28 feb")).count,
+    3,
+  );
 });
 test("local times, durations, recurrence and clarification", () => {
   const task = (p: string) => quickSchedule(p, "2028-02-29")?.actions[0];

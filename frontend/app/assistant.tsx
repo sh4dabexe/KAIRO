@@ -11,12 +11,7 @@ import {
   LockKeyhole,
 } from "lucide-react";
 import { Planner } from "@kairo/shared/planner";
-import {
-  preview,
-  proposals,
-  quickSchedule,
-  schedulingOnly,
-} from "@kairo/shared/proposal";
+import { reviewTasks } from "@kairo/shared/proposal";
 import { request } from "../lib/cloud";
 import { Keys } from "./profile";
 export function Assistant({
@@ -37,11 +32,11 @@ export function Assistant({
     [waiting, wait] = useState(false),
     [error, report] = useState("");
   const [result, set] = useState<
-    ReturnType<typeof preview> & { revision: number }
+    Awaited<ReturnType<typeof reviewTasks>> & { revision: number }
   >();
 
   const examples = [
-    "Sleep today at 9 pm",
+    "Submit assignment on 1 Jan\nWalk tomorrow at 7 am\nMid sem 15 Feb",
     "Practice DSA for 30 minutes every weekday at 8 am",
     "Schedule a morning walk tomorrow at 7 am",
   ];
@@ -61,20 +56,15 @@ export function Assistant({
     report("");
     set(undefined);
     try {
-      const local = quickSchedule(prompt, today);
-      const data =
-        local ??
-        (await request("/assistant", {
-          prompt,
+      const draft = await reviewTasks(plan, prompt, today, (line) =>
+        request("/assistant", {
+          prompt: line,
           today,
           revision,
           zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           now: new Date().toTimeString().slice(0, 5),
-        }));
-      const checked = proposals.safeParse(data);
-      if (!checked.success)
-        throw Error("This schedule couldn’t be read. Try one task at a time.");
-      const draft = preview(plan, checked.data, today);
+        }),
+      );
       set({ ...draft, revision });
     } catch (e) {
       const message =
@@ -93,8 +83,8 @@ export function Assistant({
         Ask Kairo
       </h2>
       <p className="promptHint">
-        Schedule a task or move one to a new time. You’ll review the changes
-        first.
+        Add or move tasks, one per line. Include a date or time for each. You’ll
+        review each change before saving.
       </p>
       {!result ? (
         <>
@@ -106,13 +96,15 @@ export function Assistant({
             }}
           >
             <textarea
-              rows={3}
+              rows={4}
               ref={field}
               aria-label="Your request"
               autoCapitalize="sentences"
               value={text}
               onChange={(e) => update(e.target.value)}
-              placeholder="What do you want to do, and when?"
+              placeholder={
+                "File submission on 1 Jan\nGhumne jana on 28 Feb\nMid sem 15 Feb"
+              }
               required
               maxLength={3000}
               disabled={waiting}
@@ -154,11 +146,11 @@ export function Assistant({
       ) : (
         <div tabIndex={-1} ref={review} className="review">
           <strong>
-            {result.changes.length
-              ? "Proposed changes"
-              : result.message || schedulingOnly}
+            {result.total > 1
+              ? result.count + " of " + result.total + " requests ready"
+              : "Proposed changes"}
           </strong>
-          <p className="quote">{text}</p>
+          {result.total === 1 && <p className="quote">{text}</p>}
           {result.changes.map((change, i) => {
             const [title, ...details] = change.split(" · ");
             return (
@@ -171,8 +163,16 @@ export function Assistant({
               </div>
             );
           })}
-          {result.warnings.map((v) => (
-            <p role="alert" key={v}>
+          {result.skipped.length > 0 && (
+            <strong>Needs attention · Won’t be saved</strong>
+          )}
+          {result.skipped.map((v, i) => (
+            <p role="alert" key={i}>
+              {v}
+            </p>
+          ))}
+          {result.warnings.map((v, i) => (
+            <p role="alert" key={i}>
               <TriangleAlert size={16} /> {v}
             </p>
           ))}
@@ -197,7 +197,11 @@ export function Assistant({
                 onClick={() => apply(result.next)}
               >
                 <Check size={17} />
-                {busy ? "Saving…" : "Apply changes"}
+                {busy
+                  ? "Saving…"
+                  : result.skipped.length
+                    ? "Apply ready only"
+                    : "Apply changes"}
               </button>
             )}
           </div>
