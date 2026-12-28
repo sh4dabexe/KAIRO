@@ -13,7 +13,11 @@ import {
   ChevronLeft,
   ChevronRight,
   ArrowRight,
-  LogOut,
+  Repeat2,
+  CalendarClock,
+  CircleCheck,
+  LoaderCircle,
+  LockKeyhole,
   Trash2,
 } from "lucide-react";
 import {
@@ -22,7 +26,6 @@ import {
   areas,
   asDate,
   iso,
-  move,
   monthDays,
   sample,
   due,
@@ -53,11 +56,19 @@ function Sheet({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    ref.current?.showModal();
+    const dialog = ref.current!;
+    dialog.showModal();
+    const title = dialog.querySelector("h2");
+    if (title) {
+      title.id = "sheet-heading";
+      dialog.setAttribute("aria-labelledby", title.id);
+    }
+    return () => dialog.close();
   }, []);
   return (
     <dialog
       ref={ref}
+      aria-label="Planner"
       onCancel={close}
       onClick={(e) => {
         if (e.target === ref.current) close();
@@ -75,28 +86,7 @@ function Sheet({
   );
 }
 export default function Home() {
-  useEffect(() => {
-    function bounce(event: MouseEvent) {
-      if (
-        !(event.target instanceof Element) ||
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      )
-        return;
-      const button = event.target.closest("button");
-      if (button)
-        button.animate(
-          [
-            { transform: "scale(.96) rotate(-1deg)" },
-            { transform: "scale(1.03) rotate(.75deg)", offset: 0.55 },
-            { transform: "scale(1)" },
-          ],
-          { duration: 285, easing: "ease-out" },
-        );
-    }
-    document.addEventListener("click", bounce, true);
-    return () => document.removeEventListener("click", bounce, true);
-  }, []);
-  const [screen, S] = useState("welcome"),
+  const [screen, S] = useState("restoring"),
     [today, T] = useState(iso()),
     [date, D] = useState(today);
   const [plan, P] = useState<Planner>({ name: "", goals: [] }),
@@ -125,18 +115,33 @@ export default function Home() {
       S("app");
     } else S("name");
   }
+  async function restore() {
+    const id = ++session.current;
+    E("");
+    S("restoring");
+    try {
+      const { data, error } = await auth.getSession();
+      if (id !== session.current) return;
+      if (error && error.status !== 401)
+        throw Error(
+          "Couldn’t check your session. Check your connection and retry.",
+        );
+      if (!data?.user) {
+        S("welcome");
+        return;
+      }
+      await load();
+    } catch (err) {
+      if (id !== session.current) return;
+      E(err instanceof Error ? err.message : "Unable to restore your session.");
+      S("retry");
+    }
+  }
   useEffect(() => {
-    let active = true;
-    auth
-      .getSession()
-      .then((r) => {
-        if (active && r.data?.user && session.current === 0)
-          load().catch((e) => E(e.message));
-      })
-      .catch(() => {});
+    void restore();
     const timer = setInterval(() => T(iso()), 30000);
     return () => {
-      active = false;
+      session.current++;
       clearInterval(timer);
     };
   }, []);
@@ -217,16 +222,38 @@ export default function Home() {
     await run(async () => {
       const r =
         screen === "signup"
-          ? await auth.signUp.email({ email, password, name: "KAIRO" })
-          : await auth.signIn.email({ email, password });
+          ? await auth.signUp.email({
+              email: email.trim(),
+              password,
+              name: "KAIRO",
+            })
+          : await auth.signIn.email({
+              email: email.trim(),
+              password,
+              rememberMe: true,
+            });
       if (r.error)
         throw Error(r.error.message || "Check your email and password.");
-      if (!(await auth.getSession()).data?.user) {
+      const current = await auth.getSession();
+      if (current.error) {
+        S("retry");
+        throw Error("Couldn’t load your session. Please retry.");
+      }
+      if (!current.data?.user) {
         S("login");
-        E("Verify your email, then log in.");
+        E(
+          screen === "signup"
+            ? "Check your email for a verification link, then log in."
+            : "Your session wasn’t saved. Allow cookies for this site and try again.",
+        );
         return;
       }
-      await load();
+      try {
+        await load();
+      } catch (e) {
+        S("retry");
+        throw e;
+      }
     });
   }
   function logout() {
@@ -246,6 +273,34 @@ export default function Home() {
     });
   }
   const alert = error && <p role="alert">{error}</p>;
+  if (screen === "restoring" || screen === "retry")
+    return (
+      <main className="restore">
+        <Brand />
+        {screen === "restoring" ? (
+          <p role="status">
+            <LoaderCircle className="spinner" size={20} />
+            Opening your planner…
+          </p>
+        ) : (
+          <div className="surface">
+            <h1>Couldn’t open your planner</h1>
+            {alert}
+            <button className="primary" onClick={restore}>
+              Retry
+            </button>
+            <button
+              onClick={() => {
+                E("");
+                S("login");
+              }}
+            >
+              Log in again
+            </button>
+          </div>
+        )}
+      </main>
+    );
   if (screen !== "app")
     return (
       <main className="welcome">
@@ -267,7 +322,7 @@ export default function Home() {
           </div>
           <div className="scene" />
         </div>
-        <div className="access">
+        <div className="access" aria-busy={busy}>
           {screen === "welcome" ? (
             <>
               <button
@@ -277,7 +332,7 @@ export default function Home() {
                   S("signup");
                 }}
               >
-                Sign up <ArrowRight size={20} />
+                Create account <ArrowRight size={20} />
               </button>
               <button
                 className="secondary"
@@ -302,6 +357,7 @@ export default function Home() {
             </>
           ) : screen === "name" ? (
             <form
+              key="profile-name"
               onSubmit={(e) => {
                 e.preventDefault();
                 const name = String(
@@ -314,6 +370,7 @@ export default function Home() {
                 Display name
                 <input
                   name="name"
+                  autoComplete="nickname"
                   placeholder="Your name"
                   required
                   maxLength={40}
@@ -328,13 +385,14 @@ export default function Home() {
               </button>
             </form>
           ) : (
-            <form onSubmit={login}>
+            <form key={screen} onSubmit={login}>
               <label>
                 Email
                 <input
                   type="email"
+                  name="email"
                   required
-                  autoComplete="email"
+                  autoComplete="username"
                   value={email}
                   onChange={(e) => Email(e.target.value)}
                   placeholder="you@example.com"
@@ -353,6 +411,11 @@ export default function Home() {
                   }
                 />
               </label>
+              <small className="remember">
+                <LockKeyhole size={14} />
+                Stay signed in on this browser until your session expires or you
+                log out.
+              </small>
               <button disabled={busy} className="primary">
                 {busy
                   ? "Connecting…"
@@ -433,23 +496,27 @@ export default function Home() {
           className="title"
           onClick={() => (g.until ? open("archived") : edit(g))}
         >
-          {!g.days.length && (
+          <span>
+            <span className="taskName">{g.title}</span>
+            <em>
+              <i data-area={g.area} />
+              {[
+                g.title.toLowerCase() === g.plan.toLowerCase()
+                  ? areas[g.area].label
+                  : g.plan,
+                g.client,
+                g.minutes && g.minutes + " min",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </em>
+          </span>
+          {(!g.days.length || g.time) && (
             <small>
-              <Clock3 size={17} />
+              <Clock3 size={14} />
               {day < selected ? label(day) : g.time || "All day"}
             </small>
           )}
-          <span>
-            {g.title}
-            {(g.minutes || g.client) && (
-              <em>
-                {[g.client, g.minutes && g.minutes + " min"]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </em>
-            )}
-          </span>
-          {g.days.length > 0 && g.time && <small>{g.time}</small>}
         </button>
         {!done && !!g.minutes && (
           <FocusTimer
@@ -477,14 +544,11 @@ export default function Home() {
           )
         : [];
     return (
-      <section>
+      <section className="checklist">
         <div className="line">
           <h2>
-            {daily
-              ? tab === 0
-                ? "Today's goals"
-                : "Daily goals"
-              : "Scheduled"}
+            {daily ? <Repeat2 size={19} /> : <CalendarClock size={19} />}
+            {daily ? "Daily goals" : "Scheduled"}
           </h2>
           <button
             aria-label={daily ? "Add daily goal" : "Add scheduled goal"}
@@ -494,7 +558,9 @@ export default function Home() {
             <Plus />
           </button>
         </div>
-        {items.map((g) => row(g, selected))}
+        {items.length > 0 && (
+          <div className="rows">{items.map((g) => row(g, selected))}</div>
+        )}
         {!items.length && (
           <button className="empty" onClick={() => add(daily)}>
             {daily ? "Add a daily goal" : "Schedule a task"}
@@ -502,8 +568,8 @@ export default function Home() {
         )}
         {!!late.length && (
           <>
-            <p>Overdue</p>
-            {late.map((g) => row(g, g.date))}
+            <p className="danger">Overdue</p>
+            <div className="rows">{late.map((g) => row(g, g.date))}</div>
           </>
         )}
       </section>
@@ -523,7 +589,7 @@ export default function Home() {
     D(iso(d));
   }
   const calendar = (
-    <section>
+    <section className="surface calendar">
       <div className="line">
         <button aria-label="Previous month" onClick={() => shift(-1)}>
           <ChevronLeft />
@@ -545,6 +611,9 @@ export default function Home() {
         {month.map((d, i) => (
           <button
             key={d}
+            aria-label={label(d)}
+            aria-pressed={date === d}
+            aria-current={d === today ? "date" : undefined}
             style={{
               gridColumnStart: i === 0 ? asDate(d).getDay() || 7 : undefined,
             }}
@@ -609,33 +678,45 @@ export default function Home() {
             {label(today)}
             {demo ? " · Sample day" : ""}
           </div>
+          <div className="scene" aria-hidden />
           {tab === 0 && (
-            <>
-              <button
-                className="summary"
-                onClick={() => nav(3)}
-                aria-label="View progress"
-              >
-                <span className="score">
-                  {pct}
-                  <sup>%</sup>
-                </span>
-                <span className="fraction">
-                  <strong>
-                    {count} of {list.length}
-                  </strong>
-                  Today's progress
-                </span>
-              </button>
-              <div className="track">
-                <div style={{ width: pct + "%" }} />
-              </div>
-            </>
+            <button
+              className="summary"
+              onClick={() => nav(3)}
+              aria-label={
+                "View progress, " + count + " of " + list.length + " complete"
+              }
+            >
+              <span className="ring">
+                <svg viewBox="0 0 64 64" aria-hidden>
+                  <circle cx="32" cy="32" r="28" />
+                  <circle
+                    cx="32"
+                    cy="32"
+                    r="28"
+                    pathLength="100"
+                    strokeDasharray="100"
+                    strokeDashoffset={100 - pct}
+                  />
+                </svg>
+                {pct}%
+              </span>
+              <span className="fraction">
+                <strong>
+                  {list.length
+                    ? count + " of " + list.length + " complete"
+                    : "Your day is open"}
+                </strong>
+                {list.length && count === list.length
+                  ? "All done for today"
+                  : "Today’s progress"}
+              </span>
+              <ChevronRight size={20} />
+            </button>
           )}
-          <div className="scene" />
         </header>
       </div>
-      <article key={tab}>
+      <article key={tab} data-tab={tab}>
         {alert && !sheet && alert}
         {tab === 0 && (
           <>
@@ -646,18 +727,25 @@ export default function Home() {
         {tab === 1 &&
           (area < 0 ? (
             <>
-              <h2>Choose an area</h2>
-              {tiles}
-              <h2>All plans</h2>
-              {goals
-                .filter((g) => !g.until)
-                .map((g) => (
-                  <button key={g.id} className="item" onClick={() => edit(g)}>
-                    {g.title}
-                    <small>{g.plan}</small>
-                  </button>
-                ))}
-              {addPanel}
+              <div className="areas">
+                <h2>Choose an area</h2>
+                {tiles}
+                {addPanel}
+              </div>
+              <section>
+                <h2>All plans</h2>
+                {!goals.some((g) => !g.until) && (
+                  <p>Add a goal or task to start your plan.</p>
+                )}
+                {goals
+                  .filter((g) => !g.until)
+                  .map((g) => (
+                    <button key={g.id} className="item" onClick={() => edit(g)}>
+                      {g.title}
+                      <small>{g.plan}</small>
+                    </button>
+                  ))}
+              </section>
             </>
           ) : (
             <>
@@ -708,9 +796,18 @@ export default function Home() {
         {tab === 2 && (
           <>
             {calendar}
-            <h2>{label(date)}</h2>
-            {checklist(true)}
-            {checklist(false)}
+            <div className="agenda">
+              <div className="line">
+                <h2>{label(date)}</h2>
+                {date !== today && (
+                  <button className="back" onClick={() => D(today)}>
+                    Today
+                  </button>
+                )}
+              </div>
+              {checklist(true)}
+              {checklist(false)}
+            </div>
           </>
         )}
         {tab === 3 && (
@@ -726,7 +823,8 @@ export default function Home() {
         )}
       </article>
       {undo && (
-        <div className="undo">
+        <div className="undo" role="status">
+          <CircleCheck size={17} />
           Plan updated{" "}
           <button disabled={busy} onClick={() => save(undo)}>
             Undo
@@ -736,15 +834,15 @@ export default function Home() {
           </button>
         </div>
       )}
-      <button
-        aria-label="Ask KAIRO"
-        className="ask"
-        onClick={() => open("chat")}
-      >
-        <Sparkles fill="currentColor" />
-      </button>
-      <nav style={{ "--tab": tab } as React.CSSProperties}>
-        <i aria-hidden />
+      <nav aria-label="Main">
+        <button
+          aria-label={demo ? "Ask KAIRO, sign in required" : "Ask KAIRO"}
+          className="ask"
+          onClick={() => open(demo ? "locked" : "chat")}
+        >
+          {demo ? <LockKeyhole size={20} /> : <Sparkles size={23} />}
+          <span>Ask Kairo</span>
+        </button>
         {[House, Layers, CalendarDays, ChartNoAxesColumn].map((Icon, i) => (
           <button
             key={i}
@@ -825,10 +923,36 @@ export default function Home() {
               </form>
             </>
           )}
-          {sheet === "chat" && (
+          {sheet === "locked" && (
+            <>
+              <h2>
+                <LockKeyhole size={20} />
+                Ask Kairo
+              </h2>
+              <p>
+                Create an account or log in to schedule tasks with Ask Kairo.
+                Your sample day won’t be saved.
+              </p>
+              {["signup", "login"].map((next, i) => (
+                <button
+                  key={next}
+                  className={i ? "secondary" : "primary"}
+                  onClick={() => {
+                    session.current++;
+                    M(false);
+                    P({ name: "", goals: [] });
+                    nav(0);
+                    S(next);
+                  }}
+                >
+                  {i ? "Log in" : "Create account"}
+                </button>
+              ))}
+            </>
+          )}
+          {sheet === "chat" && !demo && (
             <Assistant
               plan={plan}
-              demo={demo}
               today={today}
               revision={rev.current}
               busy={busy}
@@ -947,11 +1071,23 @@ export default function Home() {
                   </select>
                 </label>
                 {!!draft.days.length && (
-                  <div className="grid">
+                  <div className="grid weekdays">
                     {days.map((d) => (
                       <button
                         type="button"
                         key={d}
+                        aria-label={
+                          [
+                            "Sunday",
+                            "Monday",
+                            "Tuesday",
+                            "Wednesday",
+                            "Thursday",
+                            "Friday",
+                            "Saturday",
+                          ][d]
+                        }
+                        aria-pressed={draft.days.includes(d)}
                         className={draft.days.includes(d) ? "chosen" : ""}
                         onClick={() =>
                           G({
@@ -1034,7 +1170,9 @@ export default function Home() {
                     maxLength={1200}
                     placeholder={
                       [
-                        "Sets, reps or food quantity",
+                        draft.plan === "Sleep"
+                          ? "Bedtime routine or reminders"
+                          : "Sets, reps or food quantity",
                         "Duration or routine",
                         "Subject, topic or problem link",
                         "Client, fee or deliverable",
@@ -1047,7 +1185,7 @@ export default function Home() {
                   <small>Routine changes apply from today forward.</small>
                 )}
                 <button className="primary" disabled={busy}>
-                  Save goal
+                  {busy ? "Saving…" : "Save goal"}
                 </button>
                 {existing && (
                   <button

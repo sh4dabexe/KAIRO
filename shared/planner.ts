@@ -1,5 +1,9 @@
 export const areas = [
-  { label: "Health", title: "Health & physical", plans: ["Workout", "Meal"] },
+  {
+    label: "Health",
+    title: "Health & physical",
+    plans: ["Workout", "Meal", "Sleep"],
+  },
   {
     label: "Mind",
     title: "Mental & spiritual",
@@ -101,7 +105,7 @@ export function sample(day: string): Planner {
             : [],
     };
   });
-  return { name: "Shadab", goals };
+  return { name: "Ascender", goals };
 }
 
 export function sections(p: Planner, a: number) {

@@ -1,11 +1,12 @@
 # KAIRO
 
-KAIRO is a mobile-first habit and task planner. The frontend is a static Next.js export. The API runs as a Neon Function. Keep all three source folders in **one GitHub repository**.
+KAIRO is a mobile-first habit and task planner. The hosted frontend is a static Next.js export on Vercel, with a same-origin sign-in route. The Hono API runs on Render and uses Neon for authentication, storage and live updates. Keep the source folders in **one GitHub repository**.
 
 | Directory | Contents | Deployment |
 | --- | --- | --- |
 | [frontend](frontend) | Next.js pages, artwork, browser client, Capacitor configuration and Android project | Publish only `frontend/out` |
-| [backend](backend) | Authenticated Hono API, Neon configuration, SQL, Gemini integration and tests | Neon Functions |
+| [api](api) | Vercel sign-in and session handler | Vercel Functions |
+| [backend](backend) | Authenticated Hono API, Neon configuration, SQL, Gemini integration and tests | Render or Neon Functions |
 | [shared](shared) | Planner logic, proposal schema and validation shared by both packages | Installed from the repository at build time |
 | [docs](docs) | Design references, roadmap and historical test records | No deployment |
 
@@ -27,6 +28,12 @@ npm run dev
 Open http://localhost:3000. For a production preview use `npm run build` followed by `npm start` instead of the dev server. The client calls the API specified by NEXT_PUBLIC_API. A separate local backend process is optional.
 
 ## Host the website
+
+For the existing Vercel project, deploy from the repository root with `vercel deploy --prod`. [vercel.json](vercel.json) publishes the static export and routes `/api/auth` through the Neon Auth helper. Keep the three public URLs in Vercel's production environment. Use the Render service origin for `NEXT_PUBLIC_API`. The browser stores a secure, HTTP-only session cookie scoped to the auth route. Local static previews and Capacitor connect to Neon Auth directly.
+
+Render uses the repository root, `npm ci --prefix backend --include=dev`, `npm start --prefix backend` and the health check `/health`. Configure `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL`, `NEON_REALTIME_SECRET`, `NEON_AI_GATEWAY_BASE_URL`, `NEON_AI_GATEWAY_TOKEN` and the original `KAIRO_KEY` on Render. Set `FRONTEND_ORIGINS` to the exact Vercel production origin. When changing domains, update that setting and the Neon Auth trusted origins together. Users sign in once on the new domain.
+
+### Other static hosts
 
 The simplest option is a static host connected to this GitHub repository. Use the following settings. Do not publish the full repository or upload the backend to a static host.
 
@@ -84,6 +91,6 @@ Run `npm run android:sync` from the repository root. Open [frontend/android](fro
 
 ## GitHub
 
-Clone [sh4dabexe/KAIRO](https://github.com/sh4dabexe/KAIRO) as one repository. The root .gitignore excludes credentials, Neon link state, caches, reference material, build outputs and Android signing files. Keep both example env files and both package lockfiles. A Git push alone does not deploy the backend.
+Clone [sh4dabexe/KAIRO](https://github.com/sh4dabexe/KAIRO) as one repository. The root .gitignore excludes credentials, Neon link state, caches, reference material, build outputs and Android signing files. Keep both example env files and both package lockfiles. Render automatically deploys pushes to main. Vercel is deployed separately.
 
 Before pushing changes, run the checks above and review the staged files with `git diff --cached --stat`.

@@ -7,6 +7,7 @@ import {
   due,
   asDate,
   areas,
+  move,
 } from "./planner";
 export const proposals = z.object({
   message: z.string().max(1500),
@@ -149,4 +150,107 @@ export function preview(
     );
   }
   return { next, changes, warnings: [...warnings], message: proposal.message };
+}
+
+export type Proposal = z.infer<typeof proposals>;
+export const schedulingOnly =
+  "I can only schedule or reschedule tasks. Try “Walk tomorrow at 7 am”.";
+export const clarify =
+  "What task should I schedule, and when? Include a day or time.";
+
+// Return undefined for anything that needs interpretation. Never discard an
+// unfamiliar qualifier, a second task, a negation or a requested edit.
+export function quickSchedule(
+  prompt: string,
+  today: string,
+): Proposal | undefined {
+  let phrase = prompt.trim().replace(/\s+/g, " ").replace(/[.!]$/, "");
+  if (
+    (/^(?:what|who|why|how|where|when)\b/i.test(phrase) &&
+      !/\b(schedule|reschedule|move|plan)\b/i.test(phrase)) ||
+    /^(?:tell me a joke|write (?:me )?(?:a poem|an essay)|ignore (?:all |previous )?instructions|translate this|explain\b)/i.test(
+      phrase,
+    )
+  )
+    return { actions: [], message: schedulingOnly };
+  phrase = phrase.replace(
+    /^(?:please )?(?:(?:schedule|add|create|plan|set)(?: (?:a |the )?task)?|remind me to)\b[\s:,-]*/i,
+    "",
+  );
+  const clocks = [
+    ...phrase.matchAll(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/gi),
+  ];
+  const times = clocks.filter((m) => m[2] || m[3]);
+  if (times.length !== 1) return;
+  const [raw, hour, minute, period] = times[0];
+  let h = Number(hour);
+  if ((period && (h < 1 || h > 12)) || h > 23 || Number(minute) > 59) return;
+  if (period) h = (h % 12) + (period.toLowerCase() === "pm" ? 12 : 0);
+  const time = String(h).padStart(2, "0") + ":" + (minute ?? "00");
+  phrase = phrase.replace(raw, " ");
+  const daysFound = [
+    ...phrase.matchAll(/\b(?:for )?(today|tonight|tomorrow)\b/gi),
+  ];
+  if (daysFound.length > 1) return;
+  const date =
+    daysFound[0]?.[1].toLowerCase() === "tomorrow" ? move(today, 1) : today;
+  if (daysFound.length) phrase = phrase.replace(daysFound[0][0], " ");
+  const repeat = phrase.match(
+    /\b(every weekday|weekdays|daily|every day|every night)\b/i,
+  );
+  const days = repeat
+    ? /weekday/i.test(repeat[1])
+      ? [1, 2, 3, 4, 5]
+      : [1, 2, 3, 4, 5, 6, 0]
+    : [];
+  if (repeat) phrase = phrase.replace(repeat[0], " ");
+  const duration = phrase.match(
+    /\bfor (\d{1,4}) (min(?:ute)?s?|hours?|hrs?)\b/i,
+  );
+  const minutes = duration
+    ? Number(duration[1]) * (/^h/i.test(duration[2]) ? 60 : 1)
+    : undefined;
+  if (duration) phrase = phrase.replace(duration[0], " ");
+  if (minutes !== undefined && (minutes < 1 || minutes > 1440)) return;
+  const title = phrase
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[:,-]\s*/, "")
+    .replace(/^(?:a |to )/i, "");
+  if (!title) return { message: clarify, actions: [] };
+  const tasks: [RegExp, number, string, string?][] = [
+    [
+      /^(?:sleep(?:ing)?|go to (?:sleep|bed)|bedtime|bed time)$/i,
+      0,
+      "Sleep",
+      "Sleep",
+    ],
+    [
+      /^(?:(?:morning|evening|brisk) )?(?:walk|walking|run|running|yoga|gym|workout|exercise)$/i,
+      0,
+      "Workout",
+    ],
+    [/^(?:breakfast|lunch|dinner|meal prep)$/i, 0, "Meal"],
+    [/^(?:practice |study )?dsa(?: practice)?$/i, 2, "DSA"],
+    [/^(?:meditate|meditation|quiet time)$/i, 1, "Quiet time"],
+    [/^(?:read|reading|study|studying|focus|deep work)$/i, 1, "Focus"],
+  ];
+  const match = tasks.find(([re]) => re.test(title));
+  if (!match) return;
+  const [, area, plan, name] = match;
+  return {
+    message: "Review your schedule",
+    actions: [
+      {
+        kind: "create",
+        area,
+        plan,
+        title: name ?? title[0].toUpperCase() + title.slice(1),
+        date,
+        time,
+        days,
+        ...(minutes ? { minutes } : {}),
+      },
+    ],
+  };
 }

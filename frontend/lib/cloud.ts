@@ -1,8 +1,16 @@
 import { createAuthClient } from "@neon/auth";
 import { BetterAuthReactAdapter } from "@neon/auth/react/adapters";
 import { createRealtimeClient, createQuerySealer } from "@neon/realtime/client";
-export const auth = createAuthClient(process.env.NEXT_PUBLIC_AUTH!, {
-  adapter: BetterAuthReactAdapter(),
+// The hosted site proxies Auth on its own origin so browsers can keep
+// the session cookie even when cross-site cookies are blocked.
+const authURL =
+  typeof window !== "undefined" && process.env.NEXT_PUBLIC_AUTH_PROXY === "1"
+    ? new URL("/api/auth", window.location.origin).href
+    : process.env.NEXT_PUBLIC_AUTH!;
+export const auth = createAuthClient(authURL, {
+  adapter: BetterAuthReactAdapter({
+    fetchOptions: { credentials: "include", cache: "no-store" },
+  }),
 });
 export async function request(path: string, body?: unknown) {
   const { data } = await auth.token();
@@ -15,7 +23,9 @@ export async function request(path: string, body?: unknown) {
     },
     body: body ? JSON.stringify(body) : undefined,
   });
-  const json = await result.json();
+  const json = await result.json().catch(() => {
+    throw Error("The planner is temporarily unavailable. Please retry.");
+  });
   if (!result.ok) throw Error(json.error || "Unable to connect to KAIRO.");
   return json;
 }

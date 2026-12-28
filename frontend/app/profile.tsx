@@ -202,10 +202,10 @@ export function Profile({
           ))}
         </div>
         <button className="primary" disabled={busy || !name.trim()}>
-          Save profile
+          {busy ? "Saving…" : "Save profile"}
         </button>
       </form>
-      <Keys demo={demo} />
+      {!demo && <Keys />}
       <button onClick={logout} disabled={busy}>
         <LogOut size={18} />
         {demo ? "Exit sample" : "Log out"}
@@ -213,17 +213,18 @@ export function Profile({
     </>
   );
 }
-export function Keys({ demo }: { demo: boolean }) {
+export function Keys() {
   const [saved, set] = useState<{ model?: string; suffix?: string }>({}),
     [error, report] = useState(""),
     [busy, wait] = useState(false),
+    [checking, check] = useState(true),
     [key, type] = useState("");
   useEffect(() => {
-    if (!demo)
-      request("/gemini")
-        .then(set)
-        .catch(() => report("Could not load key status."));
-  }, [demo]);
+    request("/gemini")
+      .then(set)
+      .catch(() => report("Could not load key status."))
+      .finally(() => check(false));
+  }, []);
   async function change(remove = false) {
     wait(true);
     report("");
@@ -241,11 +242,11 @@ export function Keys({ demo }: { demo: boolean }) {
       <strong>
         <KeyRound size={18} /> Gemini API key
       </strong>
-      {demo ? (
-        <p>Sign in to connect your own Gemini account.</p>
+      {checking ? (
+        <p role="status">Checking connection…</p>
       ) : (
         <>
-          <p>
+          <p role="status">
             {saved.model
               ? "Connected · ••••" +
                 saved.suffix +

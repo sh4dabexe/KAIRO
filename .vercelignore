@@ -1,0 +1,17 @@
+/*
+!/vercel.json
+!/package.json
+!/shared
+!/api
+!/frontend
+/frontend/android
+/frontend/out
+/frontend/lib/*.test.mjs
+**/.env*
+**/.neon
+**/node_modules/
+**/.next/
+**/out/
+**/*.tsbuildinfo
+**/next-env.d.ts
+**/*.log

@@ -250,22 +250,36 @@ app.post("/assistant", async (c) => {
     return c.json({ error: "Connect your Gemini key in Profile first." }, 400);
   if (row.revision !== body.data.revision)
     return c.json({ error: "Your plan changed. Refresh and try again." }, 409);
-  try {
+  const planner = update.shape.planner.safeParse(row.planner);
+  if (!planner.success)
     return c.json(
-      await draft(
-        openKey(String(row.sealed_key), owner),
-        String(row.model),
-        update.shape.planner.parse(row.planner),
-        body.data,
-      ),
+      {
+        error:
+          "Your saved planner couldn’t be read. Refresh before scheduling.",
+      },
+      422,
     );
+  let key: string;
+  try {
+    key = openKey(String(row.sealed_key), owner);
+  } catch {
+    return c.json(
+      {
+        error:
+          "Your saved Gemini key couldn’t be opened. Reconnect your Gemini key in settings.",
+      },
+      422,
+    );
+  }
+  try {
+    return c.json(await draft(key, String(row.model), planner.data, body.data));
   } catch (e) {
     return c.json(
       {
         error:
           e instanceof GeminiError
             ? e.message
-            : "No valid proposal returned. Try a more specific request.",
+            : "The scheduling service couldn’t process this request. Please try again.",
       },
       422,
     );

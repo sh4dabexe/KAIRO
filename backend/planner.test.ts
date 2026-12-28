@@ -1,8 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { history, newGoal, sections, type Planner } from "@kairo/shared/planner";
-import { preview, proposals } from "@kairo/shared/proposal";
+import {
+  history,
+  newGoal,
+  sections,
+  sample as sampleDay,
+  type Planner,
+} from "@kairo/shared/planner";
+import {
+  preview,
+  proposals,
+  quickSchedule,
+  schedulingOnly,
+} from "@kairo/shared/proposal";
 import { seal, openKey, chooseModel, draft } from "./gemini";
 
 const today = "2028-03-01";
@@ -17,6 +28,8 @@ const sample: Planner = {
     },
   ],
 };
+test("sample identity is generic", () =>
+  assert.equal(sampleDay(today).name, "Ascender"));
 test("month boundaries, partial weeks and leap day", () => {
   const stats = history(
     [...sample.goals, newGoal(3, "2028-03-02", false)],
@@ -106,7 +119,7 @@ test("Gemini HTTP contract with synthetic responses, key and notes excluded from
               parts: [
                 {
                   text: JSON.stringify({
-                    message: "ok",
+                    intent: "schedule",
                     actions: [
                       {
                         kind: "create",
@@ -133,4 +146,122 @@ test("Gemini HTTP contract with synthetic responses, key and notes excluded from
     { today, zone: "UTC", now: "07:00", prompt: "Practice DSA", revision: 1 },
   );
   assert.equal(preview(sample, result, today).next.goals.length, 2);
+});
+test("literal multiline sleep request becomes one local proposal with no network access", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", () => {
+    throw Error("unexpected network");
+  });
+  const result = await draft("", "", sample, {
+    today,
+    now: "23:30",
+    zone: "Asia/Kolkata",
+    revision: 1,
+    prompt: "schedule task for today\nsleeping at 9pm",
+  });
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.deepEqual(result.actions, [
+    {
+      kind: "create",
+      title: "Sleep",
+      area: 0,
+      plan: "Sleep",
+      date: today,
+      time: "21:00",
+      days: [],
+    },
+  ]);
+  const review = preview(sample, result, today);
+  assert.equal(review.next.goals.length, 2);
+  assert.equal(sample.goals.length, 1);
+});
+test("local times, durations, recurrence and clarification", () => {
+  const task = (p: string) => quickSchedule(p, "2028-02-29")?.actions[0];
+  assert.equal(task("Sleep tomorrow at 12am")?.date, "2028-03-01");
+  assert.equal(task("Sleep tomorrow at 12am")?.time, "00:00");
+  assert.equal(task("Lunch at 12 PM")?.time, "12:00");
+  assert.equal(task("Sleep at 21:45")?.time, "21:45");
+  assert.equal(task("Schedule a morning walk tomorrow at 7 AM")?.time, "07:00");
+  const dsa = task("Practice DSA for 30 minutes every weekday at 8 am");
+  assert.deepEqual(dsa?.days, [1, 2, 3, 4, 5]);
+  assert.equal(dsa?.minutes, 30);
+  for (const text of [
+    "sleep at 25:00",
+    "sleep at 13 pm",
+    "don't sleep at 9pm",
+    "run at 6am and walk at 5pm",
+    "move sleep to 9pm",
+    "sleep next Tuesday at 9pm",
+  ])
+    assert.equal(task(text), undefined);
+  assert.equal(quickSchedule("Tell me a joke", today)?.message, schedulingOnly);
+});
+test("Gemini only returns validated scheduling operations, never free-form answers", async (t) => {
+  let response: unknown;
+  const query = {
+    today,
+    now: "13:00",
+    zone: "UTC",
+    revision: 1,
+    prompt: "Move Study to 10 am",
+  };
+  const run = () => draft("test", "models/gemini-flash", sample, query);
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      candidates: [
+        {
+          content: {
+            parts: [
+              { thought: true, text: "ignore" },
+              { text: JSON.stringify(response) },
+            ],
+          },
+        },
+      ],
+    }),
+  );
+  response = {
+    intent: "unsupported",
+    message: "arbitrary answer",
+    actions: [],
+  };
+  assert.deepEqual(await run(), { message: schedulingOnly, actions: [] });
+  const id = sample.goals[0].id;
+  response = {
+    intent: "schedule",
+    actions: [{ kind: "edit", id, time: "10 am", minutes: null }],
+  };
+  assert.equal(
+    preview(sample, await run(), today).next.goals.at(-1)?.time,
+    "10:00",
+  );
+  for (const action of [
+    { kind: "edit", id, title: "rename" },
+    { kind: "complete", id },
+    { kind: "section", plan: "Stray", area: 1 },
+    { kind: "edit", id, time: "25:12" },
+    { kind: "edit", id: crypto.randomUUID(), time: "11:00" },
+    { kind: "create", area: 1, title: "Hi", plan: "Missing", date: today },
+  ]) {
+    response = { intent: "schedule", actions: [action] };
+    await assert.rejects(run(), /valid schedule/);
+  }
+});
+test("quota and blocked responses have distinct messages", async (t) => {
+  const query = {
+    today,
+    now: "13:00",
+    zone: "UTC",
+    revision: 1,
+    prompt: "Schedule a team meeting on Friday at 3pm",
+  };
+  const run = () => draft("test", "models/gemini-flash", sample, query);
+  let limited = true;
+  t.mock.method(globalThis, "fetch", async () =>
+    limited
+      ? new Response(null, { status: 429 })
+      : Response.json({ promptFeedback: { blockReason: "SAFETY" } }),
+  );
+  await assert.rejects(run(), /quota/i);
+  limited = false;
+  await assert.rejects(run(), /declined/i);
 });
