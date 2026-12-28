@@ -84,7 +84,7 @@ export function Progress({
                     style={{ height: (100 * n.done) / (n.planned || 1) + "%" }}
                   />
                 </i>
-                {["M", "T", "W", "T", "F", "S", "S"][i]}
+                {"SMTWTFS"[i]}
               </button>
             );
           })}

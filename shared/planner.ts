@@ -76,7 +76,7 @@ export function newGoal(area: number, date: string, daily: boolean): Goal {
     plan: areas[area].plans[0],
     date,
     time: "",
-    days: daily ? [1, 2, 3, 4, 5, 6, 0] : [],
+    days: daily ? [0, 1, 2, 3, 4, 5, 6] : [],
     notes: "",
     done: [],
   };
@@ -118,7 +118,7 @@ export function sections(p: Planner, a: number) {
   );
 }
 export function weekOf(d: string) {
-  return move(d, -((asDate(d).getDay() + 6) % 7));
+  return move(d, -asDate(d).getDay());
 }
 export function history(goals: Goal[], today: string) {
   const totals = new Map<

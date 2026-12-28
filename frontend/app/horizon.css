@@ -1073,3 +1073,107 @@ summary strong {
     display: none;
   }
 }
+.clockField {
+  display: grid;
+  gap: 7px;
+  font-size: 0.9rem;
+  font-weight: 680;
+  min-width: 0;
+}
+.clockField .timeValue {
+  justify-content: space-between;
+  padding: 0 10px;
+  border-radius: 15px;
+  border: 1px solid #d3eaff40;
+  background: color-mix(in srgb, var(--base) 68%, transparent);
+  font-size: 1rem;
+  min-height: 49px;
+}
+dialog.clockSheet {
+  width: min(356px, calc(100% - 20px));
+  margin: auto;
+  border-radius: 26px;
+  background: var(--base);
+  max-height: 95dvh;
+}
+.clockBody {
+  padding: 20px 14px 14px;
+  display: grid;
+  gap: 14px;
+}
+.clockRead,
+.clockStep,
+.clockActions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.clockBody button {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 14px;
+  background: var(--glass);
+  padding: 0 9px;
+}
+.clockRead button:nth-child(-n + 2) {
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+  min-width: 58px;
+}
+.clockBody button[aria-pressed="true"],
+.clockActions .primary {
+  background: var(--color);
+  color: var(--ink);
+}
+.dial {
+  position: relative;
+  width: min(100%, 276px);
+  aspect-ratio: 1;
+  margin: auto;
+  border-radius: 50%;
+  background: var(--glass);
+  border: var(--border);
+}
+.dial i {
+  position: absolute;
+  bottom: 50%;
+  left: calc(50% - 1px);
+  width: 2px;
+  height: 41%;
+  transform-origin: bottom;
+  background: var(--color);
+}
+.dial:after {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color);
+}
+.dial button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 44px;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 1rem;
+}
+.dial button:active:not(:disabled) {
+  transform: translate(-50%, -50%) scale(0.95);
+}
+.clockStep span {
+  min-width: 135px;
+  text-align: center;
+  color: var(--light);
+}
+.clockActions .primary {
+  width: auto;
+  flex: 1;
+}
+.clockActions button:not(.primary) {
+  background: transparent;
+}

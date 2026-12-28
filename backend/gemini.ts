@@ -30,30 +30,51 @@ export function openKey(value: string, owner: string) {
   return Buffer.concat([c.update(b.subarray(28)), c.final()]).toString();
 }
 export class GeminiError extends Error {}
-async function google(key: string, path: string, body?: object) {
-  const signal = AbortSignal.timeout(25000);
-  const send = () =>
-    fetch(root + path, {
+async function google(
+  key: string,
+  path: string,
+  body?: object,
+  timeout = 25000,
+) {
+  const send = (target: string, ms: number) =>
+    fetch(root + target, {
       method: body ? "POST" : "GET",
       headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined,
-      signal,
-    }).catch(() => {
-      throw new GeminiError(
-        "Gemini didn’t respond. Check your connection and try again.",
+      signal: AbortSignal.timeout(ms),
+    }).catch((error) => {
+      console.warn(
+        "Gemini transport",
+        error?.name === "TimeoutError" ? "timeout" : "connection failure",
       );
+      return null;
     });
-  let r = await send();
-  // Retry one transient provider error within the same time budget. Never
-  // replay a rejected key, quota error, blocked prompt or invalid request.
-  if ([500, 502, 503, 504].includes(r.status)) {
-    const delay = Number(r.headers.get("retry-after") ?? 1);
+  let r = await send(path, body ? 16000 : timeout);
+  // Only replay read-only schedule generation. A second model must be
+  // available to the same key and support the same structured output.
+  if (body && (!r || [500, 502, 503, 504].includes(r.status))) {
+    const delay = Number(r?.headers.get("retry-after") ?? 1);
     if (delay >= 0 && delay <= 3) {
-      await r.body?.cancel();
-      await new Promise((resolve) => setTimeout(resolve, delay * 1000));
-      r = await send();
+      await r?.body?.cancel();
+      const [alternative] = await Promise.all([
+        chooseModel(key, path.split(":")[0]).catch(() => null),
+        new Promise((resolve) => setTimeout(resolve, delay * 1000)),
+      ]);
+      console.warn(
+        "Gemini retry",
+        r?.status ?? "transport",
+        alternative ? "alternate" : "same model",
+      );
+      r = await send(
+        alternative ? alternative + ":generateContent" : path,
+        16000,
+      );
     }
   }
+  if (!r)
+    throw new GeminiError(
+      "Gemini didn’t respond. Try a shorter request or add the task manually.",
+    );
   if (!r.ok) {
     console.warn(
       "Gemini request failed",
@@ -74,10 +95,16 @@ async function google(key: string, path: string, body?: object) {
   }
   return r.json();
 }
-export async function chooseModel(key: string) {
-  const result = await google(key, "models?pageSize=1000");
+export async function chooseModel(key: string, exclude?: string) {
+  const result = await google(
+    key,
+    "models?pageSize=1000",
+    undefined,
+    exclude ? 3000 : 25000,
+  );
   const models = (result.models ?? []).filter(
     (m: { name: string; supportedGenerationMethods: string[] }) =>
+      m.name !== exclude &&
       /^models\/gemini-\d+(\.\d+)?-flash(-lite)?$/.test(m.name) &&
       m.supportedGenerationMethods?.includes("generateContent"),
   );
@@ -86,7 +113,9 @@ export async function chooseModel(key: string) {
       .sort((a: { name: string }, b: { name: string }) =>
         b.name.localeCompare(a.name, undefined, { numeric: true }),
       )
-      .find((m: { name: string }) => m.name.endsWith("-flash")) ?? models[0];
+      .find((m: { name: string }) =>
+        m.name.endsWith(exclude ? "-flash-lite" : "-flash"),
+      ) ?? models[0];
   if (!model)
     throw new GeminiError("No compatible Gemini Flash model was found.");
   return model.name as string;

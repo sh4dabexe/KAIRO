@@ -49,7 +49,8 @@ import { FocusTimer } from "./timer";
 import { Art, Brand } from "./art";
 
 const tabs = ["Today", "Life areas", "Calendar", "Progress"];
-const days = [1, 2, 3, 4, 5, 6, 0];
+import { ClockField } from "./clock-field";
+const days = [0, 1, 2, 3, 4, 5, 6];
 const label = (date: string) =>
   asDate(date).toLocaleDateString("en", {
     weekday: "short",
@@ -785,7 +786,7 @@ export default function Home() {
         </button>
       </div>
       <div className="grid">
-        {"MTWTFSS".split("").map((d, i) => (
+        {"SMTWTFS".split("").map((d, i) => (
           <small key={i}>{d}</small>
         ))}
         {month.map((d, i) => (
@@ -795,7 +796,7 @@ export default function Home() {
             aria-pressed={date === d}
             aria-current={d === today ? "date" : undefined}
             style={{
-              gridColumnStart: i === 0 ? asDate(d).getDay() || 7 : undefined,
+              gridColumnStart: i === 0 ? asDate(d).getDay() + 1 : undefined,
             }}
             className={
               date === d
@@ -1334,14 +1335,10 @@ export default function Home() {
                       onChange={(e) => G({ ...draft, date: e.target.value })}
                     />
                   </label>
-                  <label>
-                    Time
-                    <input
-                      type="time"
-                      value={draft.time}
-                      onChange={(e) => G({ ...draft, time: e.target.value })}
-                    />
-                  </label>
+                  <ClockField
+                    value={draft.time}
+                    change={(time) => G({ ...draft, time })}
+                  />
                 </div>
                 <div className={draft.area === 3 ? "split" : ""}>
                   <label>

@@ -139,7 +139,10 @@ export function preview(
         updated.date,
         updated.time,
         updated.days.length
-          ? updated.days.map((d) => dayLabels[d]).join(" ")
+          ? [...updated.days]
+              .sort()
+              .map((d) => dayLabels[d])
+              .join(" ")
           : "Once",
         updated.minutes && updated.minutes + " min",
         updated.client,
@@ -201,7 +204,7 @@ export function quickSchedule(
   const days = repeat
     ? /weekday/i.test(repeat[1])
       ? [1, 2, 3, 4, 5]
-      : [1, 2, 3, 4, 5, 6, 0]
+      : [0, 1, 2, 3, 4, 5, 6]
     : [];
   if (repeat) phrase = phrase.replace(repeat[0], " ");
   const duration = phrase.match(

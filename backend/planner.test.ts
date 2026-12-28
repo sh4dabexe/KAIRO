@@ -36,8 +36,8 @@ test("month boundaries, partial weeks and leap day", () => {
     today,
   );
   assert.equal(stats.get("2028-02")?.planned, 29);
-  assert.equal(stats.get("2028-02/2028-02-28")?.planned, 2);
-  assert.equal(stats.get("2028-03/2028-02-28")?.planned, 1);
+  assert.equal(stats.get("2028-02/2028-02-27")?.planned, 3);
+  assert.equal(stats.get("2028-03/2028-02-27")?.planned, 1);
   assert.equal(stats.get("all")?.daily, 2);
   assert.equal(stats.get("all")?.planned, 30);
   assert.equal(stats.has("2028-03-02"), false);
@@ -290,8 +290,17 @@ test("Gemini only returns validated scheduling operations, never free-form answe
   }
 });
 test("one transient Gemini failure retries without changing the requested action", async (t) => {
-  const calls = t.mock.method(globalThis, "fetch", async () => {
-    if (calls.mock.callCount() === 0) {
+  const calls = t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url.includes("models?"))
+      return Response.json({
+        models: [
+          {
+            name: "models/gemini-2.5-flash-lite",
+            supportedGenerationMethods: ["generateContent"],
+          },
+        ],
+      });
+    if (url.endsWith("gemini-flash:generateContent")) {
       return new Response(null, {
         status: 503,
         headers: { "Retry-After": "0" },
@@ -323,8 +332,53 @@ test("one transient Gemini failure retries without changing the requested action
     revision: 1,
     prompt: "Schedule a team meeting with the design group at 10 am",
   });
-  assert.equal(calls.mock.callCount(), 2);
+  assert.equal(calls.mock.callCount(), 3);
+  assert.match(
+    String(calls.mock.calls[2].arguments[0]),
+    /flash-lite:generateContent$/,
+  );
   assert.equal(result.actions[0].time, "10:00");
+});
+test("transport timeout can recover on another available model", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url.includes("models?"))
+      return Response.json({
+        models: [
+          {
+            name: "models/gemini-2.5-flash-lite",
+            supportedGenerationMethods: ["generateContent"],
+          },
+        ],
+      });
+    if (!url.includes("flash-lite"))
+      throw new DOMException("timeout", "TimeoutError");
+    return Response.json({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  intent: "schedule",
+                  actions: [
+                    { kind: "edit", id: sample.goals[0].id, time: "11:00" },
+                  ],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    });
+  });
+  const result = await draft("test", "models/gemini-flash", sample, {
+    today,
+    now: "09:00",
+    zone: "UTC",
+    revision: 1,
+    prompt: "Move Study to 11 am",
+  });
+  assert.equal(result.actions[0].time, "11:00");
 });
 test("quota and blocked responses have distinct messages", async (t) => {
   const query = {
