@@ -10,6 +10,7 @@ test("auth route rejects cross-origin writes and unexpected methods or paths", a
   });
   for (const [path, method, status] of [
     ["sign-in/email", "POST", 403],
+    ["sign-in/social", "POST", 403],
     ["get-session", "POST", 404],
     ["other", "GET", 404],
   ]) {
@@ -22,6 +23,59 @@ test("auth route rejects cross-origin writes and unexpected methods or paths", a
     assert.equal(res.status, status);
   }
   assert.equal(network.mock.callCount(), 0);
+});
+test("Google redirects stay on the app and the verifier reaches Neon", async (t) => {
+  process.env.NEXT_PUBLIC_AUTH = "https://auth.example.com/db/auth";
+  const network = t.mock.method(globalThis, "fetch", async (url, init) => {
+    const target = new URL(url);
+    if (init.method === "POST") {
+      assert.equal(target.pathname, "/db/auth/sign-in/social");
+      return Response.json(
+        { redirect: true, url: "https://auth.example.com/start" },
+        {
+          headers: {
+            "Set-Cookie":
+              "__Secure-neon-auth.session_challenge=example; Path=/; Secure; HttpOnly",
+          },
+        },
+      );
+    }
+    assert.equal(target.searchParams.get("neon_auth_session_verifier"), "test");
+    assert.match(
+      new Headers(init.headers).get("cookie"),
+      /session_challenge=example/,
+    );
+    return Response.json(null);
+  });
+  const start = (extra) =>
+    proxySession(
+      new Request(endpoint + "sign-in/social", {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({
+          provider: "google",
+          callbackURL: origin,
+          ...extra,
+        }),
+      }),
+    );
+  for (const key of ["callbackURL", "errorCallbackURL", "newUserCallbackURL"])
+    assert.equal(
+      (await start({ [key]: "https://other.example.com" })).status,
+      400,
+    );
+  assert.equal((await start({ provider: "other" })).status, 400);
+  assert.equal(network.mock.callCount(), 0);
+  const res = await start({});
+  assert.equal(res.status, 200);
+  const cookie = res.headers.get("set-cookie").split(";")[0];
+  const result = await proxySession(
+    new Request(endpoint + "get-session?neon_auth_session_verifier=test", {
+      headers: { cookie },
+    }),
+  );
+  assert.equal(result.status, 200);
+  assert.equal(network.mock.callCount(), 2);
 });
 test("forward only Neon cookies, preserve expiry and prevent shared caching", async (t) => {
   process.env.NEXT_PUBLIC_AUTH = "https://auth.example.com/db/auth";

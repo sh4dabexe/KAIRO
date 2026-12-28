@@ -246,7 +246,13 @@
   backdrop-filter: blur(25px);
   position: relative;
 }
-.access > button:last-of-type,
+.access > button.googleLogin {
+  background: white;
+  color: #1f2937;
+  gap: 12px;
+  min-height: 48px;
+}
+.access > button:last-of-type:not(.googleLogin),
 .access form > button:last-child:not(.primary) {
   color: var(--light);
   font-size: 0.91rem;

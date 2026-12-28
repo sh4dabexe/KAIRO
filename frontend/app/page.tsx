@@ -102,6 +102,38 @@ export default function Home() {
     [sampleSession, setSampleSession] = useState<SampleSession | null>(null);
   const demo = sampleSession !== null;
   const transfer = useRef<SignupDraft | null>(null);
+  const googleKey = "kairo:google-sample";
+  function googleLogin() {
+    void run(async () => {
+      const home = window.location.origin + "/";
+      const id = crypto.randomUUID();
+      if (sampleSession) {
+        sessionStorage.setItem(
+          googleKey,
+          JSON.stringify({
+            id,
+            sampleSession,
+            plan,
+            screen,
+            created: Date.now(),
+          }),
+        );
+      }
+      const result = await auth.signIn.social({
+        provider: "google",
+        callbackURL: home + "?google=return",
+        newUserCallbackURL:
+          home +
+          "?google=" +
+          (sampleSession && screen === "signup" ? id : "new"),
+        errorCallbackURL: home + "?google=cancel",
+      });
+      if (result.error) {
+        if (sampleSession) sessionStorage.removeItem(googleKey);
+        throw Error("Google sign-in couldn’t start. Retry or use email.");
+      }
+    });
+  }
   const [tab, B] = useState(0),
     [area, A] = useState(-1),
     [sheet, H] = useState(""),
@@ -153,12 +185,39 @@ export default function Home() {
     E("");
     S("restoring");
     try {
+      const google = new URLSearchParams(window.location.search).get("google");
       const { data, error } = await auth.getSession();
       if (id !== session.current) return;
       if (error && error.status !== 401)
         throw Error(
           "Couldn’t check your session. Check your connection and retry.",
         );
+      if (google) {
+        const saved = JSON.parse(sessionStorage.getItem(googleKey) ?? "null");
+        if (saved && Date.now() - saved.created < 1800000) {
+          if (!data?.user) {
+            setSampleSession(saved.sampleSession);
+            P(saved.plan);
+            S(saved.screen);
+          } else if (saved.id === google && saved.screen === "signup") {
+            const name =
+              saved.plan.name === saved.sampleSession.original.name
+                ? (data.user.name?.trim() || "Ascender").slice(0, 40)
+                : saved.plan.name;
+            transfer.current = {
+              owner: data.user.id,
+              planner: personalPlan(saved.sampleSession, saved.plan, name),
+            };
+            rememberSignup(transfer.current);
+          }
+        } else if (!data?.user) S("welcome");
+        sessionStorage.removeItem(googleKey);
+        window.history.replaceState(null, "", "/");
+        if (!data?.user) {
+          E("Google sign-in didn’t finish. Try again or use email.");
+          return;
+        }
+      }
       if (!data?.user) {
         S("welcome");
         return;
@@ -379,6 +438,39 @@ export default function Home() {
           <div className="scene" />
         </div>
         <div className="access" aria-busy={busy}>
+          {screen !== "name" && (
+            <button
+              type="button"
+              className="googleLogin"
+              disabled={busy}
+              onClick={googleLogin}
+            >
+              <svg
+                aria-hidden="true"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  fill="#4285F4"
+                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.09-1.93 3.27-4.77 3.27-8.09Z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.98.66-2.23 1.05-3.71 1.05-2.86 0-5.29-1.93-6.16-4.53H2.16v2.84A11 11 0 0 0 12 23Z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.84 14.1a6.61 6.61 0 0 1 0-4.2V7.06H2.16a11 11 0 0 0 0 9.88Z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 5.37c1.62 0 3.07.56 4.21 1.65l3.15-3.15A10.56 10.56 0 0 0 12 1a11 11 0 0 0-9.84 6.06L5.84 9.9C6.71 7.3 9.14 5.37 12 5.37Z"
+                />
+              </svg>
+              Continue with Google
+            </button>
+          )}
           {screen === "welcome" ? (
             <>
               <button

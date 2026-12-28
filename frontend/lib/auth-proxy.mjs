@@ -10,6 +10,7 @@ const routes = new Map([
   ["get-session", "GET"],
   ["token", "GET"],
   ["sign-in/email", "POST"],
+  ["sign-in/social", "POST"],
   ["sign-up/email", "POST"],
   ["sign-out", "POST"],
 ]);
@@ -28,6 +29,22 @@ export async function proxySession(request) {
   if (request.method === "POST" && request.headers.get("origin") !== url.origin)
     return new Response(null, { status: 403, headers });
   url.searchParams.delete("route");
+  if (route === "sign-in/social") {
+    const body = await request
+      .clone()
+      .json()
+      .catch(() => null);
+    if (
+      body?.provider !== "google" ||
+      !body.callbackURL ||
+      [body.callbackURL, body.newUserCallbackURL, body.errorCallbackURL].some(
+        (value) =>
+          value !== undefined &&
+          (!URL.canParse(value) || new URL(value).origin !== url.origin),
+      )
+    )
+      return new Response(null, { status: 400, headers });
+  }
   const clean = new Request(url, request);
   const upstream = await handleAuthRequest(
     process.env.NEXT_PUBLIC_AUTH,
