@@ -51,6 +51,7 @@ import {
 } from "../lib/sample";
 import { Avatar, Profile } from "./profile";
 import { Assistant } from "./assistant";
+import { ApkDownload } from "./apk-download";
 import { Progress } from "./progress";
 import { sections } from "@kairo/shared/planner";
 import { FocusTimer } from "./timer";
@@ -774,6 +775,7 @@ export default function Home() {
               >
                 Log in
               </button>
+              <ApkDownload />
               <button
                 onClick={() => {
                   session.current++;

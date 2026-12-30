@@ -14,6 +14,7 @@ import {
 import Cropper, { type Area } from "react-easy-crop";
 import { type Planner } from "@kairo/shared/planner";
 import { request } from "../lib/cloud";
+import { ApkDownload } from "./apk-download";
 const icons = {
   sun: Sun,
   leaf: Leaf,
@@ -212,6 +213,7 @@ export function Profile({
         </button>
       </form>
       {!demo && <Keys />}
+      <ApkDownload />
       <button onClick={logout} disabled={busy}>
         <LogOut size={18} />
         {demo ? "Exit sample" : "Log out"}
