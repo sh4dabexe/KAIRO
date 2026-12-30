@@ -87,7 +87,9 @@ For local API development run `npm run dev` in backend with the Neon CLI install
 
 ## Android
 
-Run `npm run android:sync` from the repository root. Open [frontend/android](frontend/android) in Android Studio. Native SDK, signing and device testing are separate from the web build.
+Run `npm run android:sync` from the repository root to bundle the static app, then open [frontend/android](frontend/android) in Android Studio. The Android app calls Neon and Render directly. Google login opens the system browser and returns through the production site's `android-return.html` page. Keep that page deployed when distributing the APK.
+
+On Windows with Android Studio, SDK platform 37 and build tools 37.0.0, run `.\scripts\android-release.ps1` from PowerShell to build, sign and verify `dist\KAIRO.apk`. The first build creates a local signing key under `%USERPROFILE%\.android\kairo-signing`. Keep the key and a secure password backup for updates. The saved password uses Windows DPAPI and depends on the original Windows profile. Never commit those files. Increase versionCode for each new release.
 
 ## GitHub
 

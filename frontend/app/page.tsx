@@ -55,6 +55,7 @@ import { sections } from "@kairo/shared/planner";
 import { FocusTimer } from "./timer";
 import { Art, Brand } from "./art";
 import { DateField } from "./date-field";
+import { Capacitor } from "@capacitor/core";
 import { ClockField } from "./clock-field";
 
 const tabs = ["Today", "Life areas", "Calendar", "Progress"];
@@ -161,7 +162,10 @@ export default function Home() {
   const googleKey = "kairo:google-sample";
   function googleLogin() {
     void run(async () => {
-      const home = window.location.origin + "/";
+      const home =
+        Capacitor.getPlatform() === "android"
+          ? "https://kairoupgrade.vercel.app/android-return.html"
+          : window.location.origin + "/";
       const id = crypto.randomUUID();
       if (sampleSession) {
         sessionStorage.setItem(

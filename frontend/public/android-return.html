@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Return to KAIRO</title>
+  <style>
+    body {margin:0;display:grid;place-items:center;min-height:100svh;background:radial-gradient(ellipse at top,#244e72,#08192c 70%);color:white;font:16px/1.5 system-ui}
+    main {padding:28px;text-align:center;max-width:330px}
+    h1 {letter-spacing:-1px}
+    p {color:#becee1}
+    a {display:block;background:linear-gradient(115deg,#ffe0a8,#ff9c68);color:#101f35;border-radius:16px;text-decoration:none;padding:14px;font-weight:700}
+    [hidden] {display:none}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Return to KAIRO</h1>
+    <p id="message">Start Google sign-in from the KAIRO Android app.</p>
+    <a id="open" hidden>Open KAIRO</a>
+  </main>
+  <script>
+    const params = new URLSearchParams(location.search);
+    history.replaceState(null, "", location.pathname);
+    const action = params.get("google");
+    const verifier = params.get("neon_auth_session_verifier");
+    if (/^(return|new|cancel|[a-f0-9-]{36})$/.test(action) && (verifier || action === "cancel")) {
+      const query = new URLSearchParams({google:action});
+      if (verifier) query.set("neon_auth_session_verifier",verifier);
+      const link = document.getElementById("open");
+      link.href = "intent://auth/return?" + query + "#Intent;scheme=app.kairo.horizon;package=app.kairo.horizon;end";
+      link.hidden = false;
+      document.getElementById("message").textContent = action === "cancel"
+        ? "Sign-in was cancelled. Go back to your planner to try again."
+        : "Open the app to finish signing in on this phone.";
+    }
+  </script>
+</body>
+</html>
