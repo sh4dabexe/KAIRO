@@ -12,6 +12,10 @@ const routes = new Map([
   ["sign-in/email", "POST"],
   ["sign-in/social", "POST"],
   ["sign-up/email", "POST"],
+  ["email-otp/send-verification-otp", "POST"],
+  ["email-otp/verify-email", "POST"],
+  ["email-otp/request-password-reset", "POST"],
+  ["email-otp/reset-password", "POST"],
   ["sign-out", "POST"],
 ]);
 

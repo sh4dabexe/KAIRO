@@ -8,6 +8,13 @@ import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private final ReleaseCheck updates = new ReleaseCheck();
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        updates.check(this);
+    }
 
     @Override
     protected void load() {

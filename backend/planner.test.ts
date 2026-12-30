@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import {
   history,
+  due,
+  removeGoal,
   newGoal,
   sections,
   sample as sampleDay,
@@ -29,6 +31,29 @@ const sample: Planner = {
     },
   ],
 };
+test("removing a single date preserves the routine and earlier records", () => {
+  const goal = sample.goals[0];
+  const next = removeGoal(sample, goal.id, today, true);
+  assert.equal(
+    next.goals.some((g) => due(g, today)),
+    false,
+  );
+  assert.equal(next.goals.filter((g) => due(g, "2028-03-02")).length, 1);
+  assert.equal(history(next.goals, today).get("2028-02-29")?.daily, 1);
+  const stopped = removeGoal(sample, goal.id, today, false);
+  assert.equal(
+    stopped.goals.some((g) => due(g, "2028-03-02")),
+    false,
+  );
+  assert.equal(history(stopped.goals, today).get("2028-02-29")?.daily, 1);
+  const once = newGoal(0, today, false);
+  assert.equal(due(once, "2028-03-02"), false);
+  assert.equal(
+    removeGoal({ ...sample, goals: [once] }, once.id, today, false).goals
+      .length,
+    0,
+  );
+});
 test("sample identity is generic", () =>
   assert.equal(sampleDay(today).name, "Ascender"));
 test("month boundaries, partial weeks and leap day", () => {

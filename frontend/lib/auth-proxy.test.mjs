@@ -11,6 +11,10 @@ test("auth route rejects cross-origin writes and unexpected methods or paths", a
   for (const [path, method, status] of [
     ["sign-in/email", "POST", 403],
     ["sign-in/social", "POST", 403],
+    ["email-otp/request-password-reset", "POST", 403],
+    ["email-otp/reset-password", "POST", 403],
+    ["email-otp/verify-email", "POST", 403],
+    ["email-otp/send-verification-otp", "POST", 403],
     ["get-session", "POST", 404],
     ["other", "GET", 404],
   ]) {

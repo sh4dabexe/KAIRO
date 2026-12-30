@@ -81,6 +81,33 @@ export function newGoal(area: number, date: string, daily: boolean): Goal {
     done: [],
   };
 }
+
+// Split a recurring schedule around one removed date. "until" is exclusive.
+export function removeGoal(
+  plan: Planner,
+  id: string,
+  day: string,
+  oneDay: boolean,
+): Planner {
+  const goals = plan.goals.flatMap((g) => {
+    if (g.id !== id) return [g];
+    if (!g.days.length) return [];
+    if (oneDay && !due(g, day)) return [g];
+    const parts: Goal[] = [];
+    if (g.date < day)
+      parts.push({ ...g, until: day, done: g.done.filter((d) => d < day) });
+    const next = move(day, 1);
+    if (oneDay && (!g.until || next < g.until))
+      parts.push({
+        ...g,
+        id: crypto.randomUUID(),
+        date: next,
+        done: g.done.filter((d) => d > day),
+      });
+    return parts;
+  });
+  return { ...plan, goals };
+}
 export function sample(day: string): Planner {
   const goals = [
     "DSA practice",

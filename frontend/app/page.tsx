@@ -38,6 +38,7 @@ import {
   sample,
   due,
   newGoal,
+  removeGoal,
 } from "@kairo/shared/planner";
 import { auth, request, watch } from "../lib/cloud";
 import {
@@ -207,6 +208,7 @@ export default function Home() {
     rev = useRef(0),
     session = useRef(0),
     pending = useRef(false);
+  const [removalDay, setRemovalDay] = useState<string>();
   const bar = useRef<HTMLElement>(null);
   const [saving, setSaving] = useState(false);
   useLayoutEffect(() => {
@@ -302,6 +304,14 @@ export default function Home() {
         S("welcome");
         return;
       }
+      if (google && !data.user.emailVerified) {
+        Email(data.user.email);
+        authScreen(
+          "verify",
+          "Verify your email to continue. Request a code below.",
+        );
+        return;
+      }
       await load(data.user.id);
     } catch (err) {
       if (id !== session.current) return;
@@ -311,10 +321,26 @@ export default function Home() {
   }
   useEffect(() => {
     void restore();
-    const timer = setInterval(() => T(iso()), 30000);
+    let timer: number;
+    function refreshDay() {
+      window.clearTimeout(timer);
+      const now = new Date();
+      const next = new Date(now);
+      next.setHours(24, 0, 0, 0);
+      T(iso(now));
+      timer = window.setTimeout(
+        refreshDay,
+        next.getTime() - now.getTime() + 50,
+      );
+    }
+    refreshDay();
+    document.addEventListener("visibilitychange", refreshDay);
+    window.addEventListener("focus", refreshDay);
     return () => {
       session.current++;
-      clearInterval(timer);
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refreshDay);
+      window.removeEventListener("focus", refreshDay);
     };
   }, []);
   useEffect(() => {
@@ -398,6 +424,76 @@ export default function Home() {
     if (sampleSession && plan !== sampleSession.original) open("exit");
     else logout();
   }
+  const [notice, notify] = useState("");
+  const [cooldown, tick] = useState(0);
+  useEffect(() => {
+    if (!cooldown) return;
+    const timer = setTimeout(() => tick(cooldown - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+  function authScreen(next: string, message = "") {
+    E("");
+    notify(message);
+    S(next);
+    window.scrollTo(0, 0);
+  }
+  function sendCode(reset: boolean) {
+    void run(async () => {
+      const address = email.trim();
+      const r = reset
+        ? await auth.emailOtp.requestPasswordReset({ email: address })
+        : await auth.emailOtp.sendVerificationOtp({
+            email: address,
+            type: "email-verification",
+          });
+      if (r.error)
+        throw Error(r.error.message || "Couldn’t send a code. Please retry.");
+      tick(30);
+      authScreen(
+        reset ? "reset" : "verify",
+        reset
+          ? "If this address has an account, check your inbox for a reset code."
+          : "Check your inbox for a verification code.",
+      );
+    });
+  }
+  function confirmCode(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fields = new FormData(e.currentTarget);
+    const otp = String(fields.get("code")).trim();
+    void run(async () => {
+      const address = email.trim();
+      if (screen === "reset") {
+        const r = await auth.emailOtp.resetPassword({
+          email: address,
+          otp,
+          password: String(fields.get("password")),
+        });
+        if (r.error)
+          throw Error(
+            r.error.message || "Check the code or request a new one.",
+          );
+        authScreen("login", "Password updated. Log in with your new password.");
+        return;
+      }
+      const r = await auth.emailOtp.verifyEmail({ email: address, otp });
+      if (r.error)
+        throw Error(r.error.message || "Check the code or request a new one.");
+      const current = await auth.getSession({
+        query: { disableCookieCache: true },
+      });
+      if (!current.data?.user?.emailVerified) {
+        authScreen("login", "Email verified. Please log in.");
+        return;
+      }
+      try {
+        await load(current.data.user.id);
+      } catch (err) {
+        S("retry");
+        throw err;
+      }
+    });
+  }
   async function login(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fields = new FormData(e.currentTarget);
@@ -424,11 +520,21 @@ export default function Home() {
               password,
               rememberMe: true,
             });
+      if (r.error?.code === "EMAIL_NOT_VERIFIED") {
+        tick(30);
+        authScreen("verify", "Check your inbox for a verification code.");
+        return;
+      }
       if (r.error)
         throw Error(r.error.message || "Check your email and password.");
       if (newPlan && r.data?.user?.id) {
         transfer.current = { owner: r.data.user.id, planner: newPlan };
         rememberSignup(transfer.current);
+      }
+      if (screen === "signup" && r.data?.user && !r.data.user.emailVerified) {
+        tick(30);
+        authScreen("verify", "Check your inbox for a verification code.");
+        return;
       }
       const current = await auth.getSession();
       if (current.error) {
@@ -436,12 +542,15 @@ export default function Home() {
         throw Error("Couldn’t load your session. Please retry.");
       }
       if (!current.data?.user) {
-        S("login");
+        if (screen === "signup") {
+          authScreen("verify", "Check your inbox for a verification code.");
+          return;
+        }
+        authScreen("login");
         E(
-          screen === "signup"
-            ? "Check your email for a verification link, then log in."
-            : "Your session wasn’t saved. Allow cookies for this site and try again.",
+          "Your session could not be saved. Allow cookies for this site and try again.",
         );
+
         return;
       }
       try {
@@ -465,7 +574,7 @@ export default function Home() {
       clearTransfer();
       Email("");
       U(undefined);
-      S("welcome");
+      authScreen("welcome");
       nav(0);
     });
   }
@@ -501,18 +610,24 @@ export default function Home() {
     );
   if (screen !== "app")
     return (
-      <main className="welcome">
+      <main className={screen === "welcome" ? "welcome" : "welcome authPage"}>
         <div className="sky">
           <Brand />
           <div className="intro">
             <h1>
-              {screen === "welcome"
-                ? "One day at a time."
-                : screen === "name"
-                  ? "What should we call you?"
-                  : screen === "login"
-                    ? "Welcome back."
-                    : "Create your account"}
+              {screen === "forgot"
+                ? "Forgot password?"
+                : screen === "verify"
+                  ? "Verify your email"
+                  : screen === "reset"
+                    ? "Set a new password"
+                    : screen === "welcome"
+                      ? "One day at a time."
+                      : screen === "name"
+                        ? "What should we call you?"
+                        : screen === "login"
+                          ? "Welcome back."
+                          : "Create your account"}
             </h1>
             {screen === "welcome" && (
               <p>Plan your day and track your habits.</p>
@@ -521,40 +636,125 @@ export default function Home() {
           <div className="scene" />
         </div>
         <div className="access" aria-busy={busy}>
-          {screen !== "name" && (
-            <button
-              type="button"
-              className="secondary googleLogin"
-              disabled={busy}
-              onClick={googleLogin}
-            >
-              <svg
-                aria-hidden="true"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
+          {(screen === "login" || screen === "signup") && (
+            <>
+              <button
+                type="button"
+                className="secondary googleLogin"
+                disabled={busy}
+                onClick={googleLogin}
               >
-                <path
-                  fill="#4285F4"
-                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.09-1.93 3.27-4.77 3.27-8.09Z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.98.66-2.23 1.05-3.71 1.05-2.86 0-5.29-1.93-6.16-4.53H2.16v2.84A11 11 0 0 0 12 23Z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.84 14.1a6.61 6.61 0 0 1 0-4.2V7.06H2.16a11 11 0 0 0 0 9.88Z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 5.37c1.62 0 3.07.56 4.21 1.65l3.15-3.15A10.56 10.56 0 0 0 12 1a11 11 0 0 0-9.84 6.06L5.84 9.9C6.71 7.3 9.14 5.37 12 5.37Z"
-                />
-              </svg>
-              Continue with Google
-            </button>
+                <svg
+                  aria-hidden="true"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    fill="#4285F4"
+                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.09-1.93 3.27-4.77 3.27-8.09Z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.98.66-2.23 1.05-3.71 1.05-2.86 0-5.29-1.93-6.16-4.53H2.16v2.84A11 11 0 0 0 12 23Z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.84 14.1a6.61 6.61 0 0 1 0-4.2V7.06H2.16a11 11 0 0 0 0 9.88Z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.37c1.62 0 3.07.56 4.21 1.65l3.15-3.15A10.56 10.56 0 0 0 12 1a11 11 0 0 0-9.84 6.06L5.84 9.9C6.71 7.3 9.14 5.37 12 5.37Z"
+                  />
+                </svg>
+                Continue with Google
+              </button>
+              <div className="orEmail">
+                or {screen === "login" ? "log in" : "sign up"} with email
+              </div>
+            </>
           )}
-          {screen === "welcome" ? (
+          {notice && screen !== "welcome" && (
+            <p role="status" className="authNotice">
+              {notice}
+            </p>
+          )}
+          {screen === "forgot" ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendCode(true);
+              }}
+            >
+              <label>
+                Email
+                <input
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(e) => Email(e.target.value)}
+                  placeholder="you@example.com"
+                />
+              </label>
+              <button className="primary" disabled={busy} aria-busy={busy}>
+                Send reset code
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => authScreen("login")}
+              >
+                Back to login
+              </button>
+            </form>
+          ) : screen === "verify" || screen === "reset" ? (
+            <form key={screen} onSubmit={confirmCode}>
+              <strong className="address">{email}</strong>
+              <label>
+                Email code
+                <input
+                  name="code"
+                  inputMode="numeric"
+                  required
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{4,10}"
+                  maxLength={10}
+                  placeholder="Enter code"
+                />
+              </label>
+              {screen === "reset" && (
+                <label>
+                  New password
+                  <input
+                    name="password"
+                    type="password"
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    placeholder="At least 8 characters"
+                  />
+                </label>
+              )}
+              <button className="primary" disabled={busy} aria-busy={busy}>
+                {screen === "reset" ? "Update password" : "Verify email"}
+              </button>
+              <button
+                type="button"
+                disabled={busy || cooldown > 0}
+                onClick={() => sendCode(screen === "reset")}
+              >
+                {cooldown ? "Resend in " + cooldown + "s" : "Resend code"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => authScreen("login")}
+              >
+                Back to login
+              </button>
+            </form>
+          ) : screen === "welcome" ? (
             <>
               <button
                 className="primary"
@@ -673,6 +873,16 @@ export default function Home() {
                   }
                 />
               </label>
+              {screen === "login" && (
+                <button
+                  className="forgot"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => authScreen("forgot")}
+                >
+                  Forgot password?
+                </button>
+              )}
               <small className="remember">
                 <LockKeyhole size={14} />
                 Stay signed in on this browser until your session expires or you
@@ -690,7 +900,7 @@ export default function Home() {
                 disabled={busy}
                 onClick={() => {
                   E("");
-                  S(demo ? "app" : "welcome");
+                  authScreen(demo ? "app" : "welcome");
                 }}
               >
                 {demo ? "Back to sample" : "Back"}
@@ -702,6 +912,9 @@ export default function Home() {
       </main>
     );
   const { name, goals } = plan;
+  const activeGoals = goals.filter(
+    (g) => !g.until && (g.days.length || g.date >= today),
+  );
   const selected = tab === 2 ? date : today;
   const list = goals.filter((g) => due(g, selected));
   const count = list.filter((g) => g.done.includes(selected)).length;
@@ -723,6 +936,31 @@ export default function Home() {
       ))}
     </div>
   );
+  function trash(g: Goal, day?: string) {
+    return (
+      <button
+        type="button"
+        className="trash"
+        aria-label={"Delete " + g.title}
+        disabled={busy}
+        onClick={() => {
+          editing.current = rev.current;
+          G(g);
+          setRemovalDay(day);
+          open("remove");
+        }}
+      >
+        <Trash2 size={17} />
+      </button>
+    );
+  }
+  function remove(g: Goal, day?: string) {
+    if (rev.current !== editing.current) {
+      E("Your plan changed. Reopen the task before deleting.");
+      return;
+    }
+    save(removeGoal(plan, g.id, day ?? today, !!day), true);
+  }
   function row(g: Goal, day: string) {
     const done = g.done.includes(day);
     return (
@@ -788,6 +1026,7 @@ export default function Home() {
             minutes={g.minutes}
           />
         )}
+        {trash(g, day)}
       </div>
     );
   }
@@ -800,12 +1039,7 @@ export default function Home() {
           ? Number(b.plan === "DSA") - Number(a.plan === "DSA")
           : a.time.localeCompare(b.time),
       );
-    const late =
-      tab === 0 && !daily
-        ? goals.filter(
-            (g) => !g.days.length && g.date < today && !g.done.length,
-          )
-        : [];
+
     return (
       <section className="checklist">
         <div className="line">
@@ -828,12 +1062,6 @@ export default function Home() {
           <button className="empty" onClick={() => add(daily)}>
             {daily ? "Add a daily goal" : "Schedule a task"}
           </button>
-        )}
-        {!!late.length && (
-          <>
-            <p className="danger">Overdue</p>
-            <div className="rows">{late.map((g) => row(g, g.date))}</div>
-          </>
         )}
       </section>
     );
@@ -1020,17 +1248,18 @@ export default function Home() {
               </div>
               <section>
                 <h2>All plans</h2>
-                {!goals.some((g) => !g.until) && (
+                {!activeGoals.length && (
                   <p>Add a goal or task to start your plan.</p>
                 )}
-                {goals
-                  .filter((g) => !g.until)
-                  .map((g) => (
-                    <button key={g.id} className="item" onClick={() => edit(g)}>
+                {activeGoals.map((g) => (
+                  <div className="planRow" key={g.id}>
+                    <button className="item" onClick={() => edit(g)}>
                       {g.title}
                       <small>{g.plan}</small>
                     </button>
-                  ))}
+                    {trash(g)}
+                  </div>
+                ))}
               </section>
             </>
           ) : (
@@ -1061,19 +1290,18 @@ export default function Home() {
                       <Plus />
                     </button>
                   </div>
-                  {goals
-                    .filter((g) => g.area === area && g.plan === p && !g.until)
+                  {activeGoals
+                    .filter((g) => g.area === area && g.plan === p)
                     .map((g) => (
-                      <button
-                        className="item"
-                        key={g.id}
-                        onClick={() => edit(g)}
-                      >
-                        {g.title}
-                        <small>
-                          {g.days.length ? "Repeating" : label(g.date)}
-                        </small>
-                      </button>
+                      <div className="planRow" key={g.id}>
+                        <button className="item" onClick={() => edit(g)}>
+                          {g.title}
+                          <small>
+                            {g.days.length ? "Repeating" : label(g.date)}
+                          </small>
+                        </button>
+                        {trash(g)}
+                      </div>
                     ))}
                 </section>
               ))}
@@ -1145,6 +1373,53 @@ export default function Home() {
       </nav>
       {sheet && (
         <Sheet key={sheet} close={close}>
+          {sheet === "remove" && draft && (
+            <>
+              <h2>Delete {draft.title}?</h2>
+              {draft.days.length ? (
+                <>
+                  {removalDay && (
+                    <button
+                      className="secondary"
+                      disabled={busy}
+                      onClick={() => remove(draft, removalDay)}
+                    >
+                      Only {label(removalDay)}
+                    </button>
+                  )}
+                  {!draft.until && (
+                    <>
+                      <p>
+                        Stopping this routine keeps earlier records and removes
+                        today and future occurrences.
+                      </p>
+                      <button
+                        className="danger"
+                        disabled={busy}
+                        onClick={() => remove(draft)}
+                      >
+                        Stop routine from today
+                      </button>
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p>This removes the task and its completion record.</p>
+                  <button
+                    className="danger"
+                    disabled={busy}
+                    onClick={() => remove(draft)}
+                  >
+                    Delete task
+                  </button>
+                </>
+              )}
+              <button className="secondary" disabled={busy} onClick={close}>
+                Cancel
+              </button>
+            </>
+          )}
           {sheet === "archived" && (
             <>
               <h2>Past routine</h2>
@@ -1488,24 +1763,14 @@ export default function Home() {
                         E("Close and reopen the goal to see recent changes.");
                         return;
                       }
-                      if (existing.days.length) {
-                        save({
-                          ...plan,
-                          goals: goals.map((g) =>
-                            g.id === draft.id ? { ...g, until: today } : g,
-                          ),
-                        });
-                        return;
-                      }
-                      if (confirm("Remove this goal and its history?"))
-                        save({
-                          ...plan,
-                          goals: goals.filter((g) => g.id !== draft.id),
-                        });
+                      G(existing);
+                      setRemovalDay(
+                        due(existing, selected) ? selected : undefined,
+                      );
+                      open("remove");
                     }}
                   >
-                    <Trash2 size={18} />{" "}
-                    {existing.days.length ? "Stop routine" : "Delete goal"}
+                    <Trash2 size={18} /> Delete task
                   </button>
                 )}
               </form>

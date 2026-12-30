@@ -1271,3 +1271,106 @@ dialog.dateSheet {
     background: var(--glass);
   }
 }
+.planRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 46px;
+  align-items: center;
+  margin-top: 9px;
+  background: var(--glass);
+  border: var(--border);
+  border-radius: 16px;
+  box-shadow: var(--lift);
+}
+.planRow .item {
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding-right: 6px;
+}
+.task .title,
+.planRow .item,
+.access form,
+.address {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.trash {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  align-self: center;
+  border-radius: 14px;
+  color: var(--light);
+}
+.trash:is(:focus-visible, :active) {
+  color: #ffb2ad;
+  background: #ff74651a;
+}
+@media (hover: hover) {
+  .trash:hover {
+    color: #ffb2ad;
+    background: #ff74651a;
+  }
+  .planRow .item:hover {
+    background: var(--glass);
+  }
+}
+.access .orEmail {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--light);
+  font-size: 0.86rem;
+}
+.orEmail:before,
+.orEmail:after {
+  content: "";
+  flex: 1;
+  border-top: var(--border);
+}
+.access .forgot {
+  justify-self: end;
+  min-height: 44px;
+  color: var(--sun);
+  font-size: 0.91rem;
+}
+.authNotice,
+.address {
+  font-size: 0.93rem;
+  line-height: 1.5;
+  margin: 0;
+  text-align: center;
+}
+.authNotice {
+  color: var(--light);
+}
+@media (max-width: 899px) {
+  .authPage .sky {
+    flex: 0 0 auto;
+    padding-top: calc(env(safe-area-inset-top) + 3svh);
+  }
+  .authPage .brand {
+    font-size: 1.5rem;
+  }
+  .authPage .intro {
+    padding: 3svh 0 0;
+  }
+  .authPage .scene {
+    height: clamp(72px, 14svh, 138px);
+  }
+  .authPage .access {
+    padding: clamp(14px, 4vw, 22px);
+  }
+}
+@media (max-width: 480px) {
+  .task {
+    padding-inline: 0 2px;
+  }
+  .task .title {
+    flex-direction: column;
+    align-items: start;
+    gap: 4px;
+  }
+}
