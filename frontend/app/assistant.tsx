@@ -108,9 +108,7 @@ export function Assistant({
               autoCapitalize="sentences"
               value={text}
               onChange={(e) => update(e.target.value)}
-              placeholder={
-                "File submission on 1 Jan\nGhumne jana on 28 Feb\nMid sem 15 Feb"
-              }
+              placeholder="Write your plan"
               required
               maxLength={3000}
               disabled={waiting}
