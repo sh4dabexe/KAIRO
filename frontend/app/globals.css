@@ -446,7 +446,6 @@ dialog::backdrop {
   .keyBox {
     animation: arrive 0.26s cubic-bezier(0.18, 0.7, 0.2, 1);
   }
-  .done .check span,
   .themes i svg {
     animation: pop 0.23s ease-out;
   }
@@ -461,7 +460,7 @@ dialog::backdrop {
     transition: none !important;
     animation: none !important;
   }
-  button:active:not(:disabled) {
+  button:active:not(:disabled):not(.dial button) {
     transform: none;
   }
 }

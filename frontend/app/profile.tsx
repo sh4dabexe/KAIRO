@@ -32,6 +32,7 @@ export function Profile({
   plan,
   save,
   busy,
+  saving,
   logout,
   demo,
   live,
@@ -39,6 +40,7 @@ export function Profile({
   plan: Planner;
   save: (p: Planner) => void;
   busy: boolean;
+  saving: boolean;
   logout: () => void;
   demo: boolean;
   live: string;
@@ -201,8 +203,12 @@ export function Profile({
             </button>
           ))}
         </div>
-        <button className="primary" disabled={busy || !name.trim()}>
-          {busy ? "Saving…" : "Save profile"}
+        <button
+          className="primary"
+          disabled={busy || !name.trim()}
+          aria-busy={saving}
+        >
+          {saving ? "Saving…" : "Save profile"}
         </button>
       </form>
       {!demo && <Keys />}

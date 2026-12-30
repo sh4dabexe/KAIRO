@@ -448,8 +448,20 @@ nav button {
   color: var(--light);
   border-radius: 19px;
 }
-nav button[aria-current] {
+nav::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translate(var(--pill-x), var(--pill-y));
+  width: var(--pill-width);
+  height: var(--pill-height);
+  pointer-events: none;
+  border-radius: 18px;
   background: color-mix(in srgb, var(--sun) 13%, transparent);
+  box-shadow: inset 0 1px #ffffff12;
+}
+nav button[aria-current] {
   color: var(--sun);
 }
 .ask {
@@ -675,7 +687,7 @@ summary strong {
   .symbols {
     gap: 2px;
   }
-  form .split:has(input[type="date"]) {
+  form .split:has(.dateField) {
     grid-template-columns: 1fr;
   }
   .title small svg {
@@ -1094,7 +1106,13 @@ dialog.clockSheet {
   width: min(356px, calc(100% - 20px));
   margin: auto;
   border-radius: 26px;
-  background: var(--base);
+  background:
+    radial-gradient(
+      ellipse at top left,
+      color-mix(in srgb, var(--halo) 60%, transparent),
+      transparent 72%
+    ),
+    color-mix(in srgb, var(--base) 88%, var(--surface));
   max-height: 95dvh;
 }
 .clockBody {
@@ -1128,6 +1146,10 @@ dialog.clockSheet {
   color: var(--ink);
 }
 .dial {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
   position: relative;
   width: min(100%, 276px);
   aspect-ratio: 1;
@@ -1137,6 +1159,7 @@ dialog.clockSheet {
   border: var(--border);
 }
 .dial i {
+  pointer-events: none;
   position: absolute;
   bottom: 50%;
   left: calc(50% - 1px);
@@ -1177,4 +1200,74 @@ dialog.clockSheet {
 }
 .clockActions button:not(.primary) {
   background: transparent;
+}
+.dial:active {
+  cursor: grabbing;
+}
+.dial .precise:before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -16px;
+  transform: translateX(-50%);
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--sun);
+  box-shadow: 0 0 9px var(--sun);
+}
+.clockField .timeValue svg {
+  flex-shrink: 0;
+  color: var(--sun);
+}
+.dateField .timeValue {
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(0.83rem, 3.65vw, 0.95rem);
+  white-space: nowrap;
+  gap: 4px;
+}
+dialog.dateSheet {
+  width: min(370px, calc(100% - 18px));
+}
+.dateBody {
+  padding: 14px;
+  display: grid;
+  gap: 14px;
+}
+.dateHead {
+  display: grid;
+  align-items: center;
+  text-align: center;
+  grid-template-columns: 40px 40px 1fr 40px 40px;
+  font-size: 1.07rem;
+}
+.dateHead button {
+  border-radius: 14px;
+  color: var(--light);
+}
+.dateBody .grid {
+  gap: 3px;
+}
+.dateBody .grid small {
+  padding: 6px 0 10px;
+  color: var(--light);
+}
+.dateBody .grid button {
+  padding: 0;
+  min-height: 40px;
+}
+.dateBody button[aria-current]:not(.chosen) {
+  color: var(--sun);
+}
+.dateBody .clockActions {
+  border-top: var(--border);
+  padding-top: 12px;
+}
+.dateBody .clockActions button {
+  padding-inline: 14px;
+}
+@media (hover: hover) {
+  .dateHead button:hover {
+    background: var(--glass);
+  }
 }

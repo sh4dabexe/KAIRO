@@ -17,3 +17,4 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   );
 }
 import "./horizon.css";
+import "./feedback.css";

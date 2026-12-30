@@ -371,12 +371,15 @@ export async function reviewTasks(
   prompt: string,
   today: string,
   remote: (line: string) => Promise<unknown>,
+  progress?: (processed: number, total: number) => void,
 ) {
   const lines = taskLines(prompt);
   if (!lines.length || lines.length > 25)
     throw Error("Enter 1 to 25 tasks, one per line.");
   const results: (Proposal | string)[] = [];
   let cursor = 0;
+  let processed = 0;
+  progress?.(0, lines.length);
   // Bound provider concurrency and merge in input order, even on a partial failure.
   async function worker() {
     while (cursor < lines.length) {
@@ -391,6 +394,8 @@ export async function reviewTasks(
       } catch (e) {
         results[i] =
           e instanceof Error ? e.message : "Couldn’t connect. Try again.";
+      } finally {
+        progress?.(++processed, lines.length);
       }
     }
   }

@@ -244,6 +244,7 @@ test("three dated lines become separate goals without Gemini or fabricated times
   );
 });
 test("mixed lists preserve valid rows and flag invalid dates and failed requests", async () => {
+  const progress: number[] = [];
   const out = await reviewTasks(
     sample,
     "1. Walk tomorrow at 7am\n- Exam 31 feb\nMove study to next Monday\n• Lunch Jan 1, 2029 at 12 PM",
@@ -251,7 +252,12 @@ test("mixed lists preserve valid rows and flag invalid dates and failed requests
     async () => {
       throw Error("offline");
     },
+    (done, total) => {
+      assert.equal(total, 4);
+      progress.push(done);
+    },
   );
+  assert.deepEqual(progress, [0, 1, 2, 3, 4]);
   assert.equal(out.skipped.length, 2);
   assert.match(out.skipped[0], /31 feb/);
   assert.match(out.skipped[1], /offline/);

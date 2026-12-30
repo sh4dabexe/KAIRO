@@ -34,6 +34,7 @@ export function Assistant({
   const [result, set] = useState<
     Awaited<ReturnType<typeof reviewTasks>> & { revision: number }
   >();
+  const [progress, track] = useState({ processed: 0, total: 0 });
 
   const examples = [
     "Submit assignment on 1 Jan\nWalk tomorrow at 7 am\nMid sem 15 Feb",
@@ -56,14 +57,19 @@ export function Assistant({
     report("");
     set(undefined);
     try {
-      const draft = await reviewTasks(plan, prompt, today, (line) =>
-        request("/assistant", {
-          prompt: line,
-          today,
-          revision,
-          zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          now: new Date().toTimeString().slice(0, 5),
-        }),
+      const draft = await reviewTasks(
+        plan,
+        prompt,
+        today,
+        (line) =>
+          request("/assistant", {
+            prompt: line,
+            today,
+            revision,
+            zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            now: new Date().toTimeString().slice(0, 5),
+          }),
+        (processed, total) => track({ processed, total }),
       );
       set({ ...draft, revision });
     } catch (e) {
@@ -111,6 +117,7 @@ export function Assistant({
             />
             <button
               className="primary"
+              aria-busy={waiting}
               disabled={waiting || busy || !text.trim()}
             >
               {waiting ? (
@@ -119,8 +126,19 @@ export function Assistant({
                 <CalendarCheck size={19} />
               )}
               <span aria-live="polite">
-                {waiting ? "Preparing schedule…" : "Review schedule"}
+                {waiting
+                  ? progress.total > 1
+                    ? `Reviewed ${progress.processed} of ${progress.total}`
+                    : "Preparing schedule…"
+                  : "Review schedule"}
               </span>
+              {waiting && progress.total > 1 && (
+                <progress
+                  aria-label="Tasks reviewed"
+                  value={progress.processed}
+                  max={progress.total}
+                />
+              )}
             </button>
           </form>
           {error && <p role="alert">{error}</p>}
@@ -193,6 +211,7 @@ export function Assistant({
             {!!result.changes.length && result.revision === revision && (
               <button
                 className="primary"
+                aria-busy={busy}
                 disabled={busy}
                 onClick={() => apply(result.next)}
               >

@@ -1,5 +1,12 @@
 "use client";
-import { useEffect, useState, useRef, FormEvent, ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+  FormEvent,
+  ReactNode,
+} from "react";
 import {
   House,
   Layers,
@@ -47,9 +54,10 @@ import { Progress } from "./progress";
 import { sections } from "@kairo/shared/planner";
 import { FocusTimer } from "./timer";
 import { Art, Brand } from "./art";
+import { DateField } from "./date-field";
+import { ClockField } from "./clock-field";
 
 const tabs = ["Today", "Life areas", "Calendar", "Progress"];
-import { ClockField } from "./clock-field";
 const days = [0, 1, 2, 3, 4, 5, 6];
 const label = (date: string) =>
   asDate(date).toLocaleDateString("en", {
@@ -95,6 +103,53 @@ function Sheet({
     </dialog>
   );
 }
+function PlannerSkeleton() {
+  return (
+    <main
+      className="app home skeleton"
+      aria-busy="true"
+      aria-label="Opening your planner"
+    >
+      <div className="panel" aria-hidden="true">
+        <header className="sky">
+          <div className="line">
+            <Brand />
+            <i className="ghost avatar" />
+          </div>
+          <h1>
+            <i className="ghost greeting" />
+          </h1>
+          <div className="date">
+            <i className="ghost short" />
+          </div>
+          <div className="scene" />
+          <div className="summary">
+            <i className="ghost ring" />
+            <i className="ghost" />
+          </div>
+        </header>
+      </div>
+      <article data-tab="0" aria-hidden="true">
+        {[3, 2].map((n) => (
+          <section className="checklist" key={n}>
+            <div className="line">
+              <i className="ghost short" />
+            </div>
+            <div className="rows">
+              {Array.from({ length: n }, (_, i) => (
+                <div className="task" key={i}>
+                  <i className="ghost" />
+                  <i className="ghost" />
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
+      </article>
+    </main>
+  );
+}
+
 export default function Home() {
   const [screen, S] = useState("restoring"),
     [today, T] = useState(iso()),
@@ -148,12 +203,32 @@ export default function Home() {
     rev = useRef(0),
     session = useRef(0),
     pending = useRef(false);
+  const bar = useRef<HTMLElement>(null);
+  const [saving, setSaving] = useState(false);
+  useLayoutEffect(() => {
+    const nav = bar.current;
+    const current = nav?.querySelector<HTMLElement>("[aria-current]");
+    if (!nav || !current) return;
+    const position = () => {
+      nav.style.setProperty("--pill-x", current.offsetLeft + "px");
+      nav.style.setProperty("--pill-y", current.offsetTop + "px");
+      nav.style.setProperty("--pill-width", current.offsetWidth + "px");
+      nav.style.setProperty("--pill-height", current.offsetHeight + "px");
+    };
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(nav);
+    for (const button of nav.querySelectorAll("button"))
+      observer.observe(button);
+    return () => observer.disconnect();
+  }, [tab, screen, demo]);
   function clearTransfer() {
     transfer.current = null;
     rememberSignup(null);
   }
   async function load(owner?: string) {
     const id = session.current;
+    if (owner) S("loadingPlan");
     const r = await request("/planner");
     if (id !== session.current || r.revision < rev.current) return;
     if (owner) {
@@ -278,12 +353,14 @@ export default function Home() {
       E(e instanceof Error ? e.message : "Unable to connect.");
     } finally {
       pending.current = false;
+      setSaving(false);
       W(false);
     }
   }
   function save(next: Planner, assistant = false) {
     return run(async () => {
       if (!demo) {
+        setSaving(true);
         const r = await request("/planner", {
           revision: rev.current,
           planner: next,
@@ -389,6 +466,7 @@ export default function Home() {
     });
   }
   const alert = error && <p role="alert">{error}</p>;
+  if (screen === "loadingPlan") return <PlannerSkeleton />;
   if (screen === "restoring" || screen === "retry")
     return (
       <main className="restore">
@@ -1038,7 +1116,7 @@ export default function Home() {
           </button>
         </div>
       )}
-      <nav aria-label="Main">
+      <nav aria-label="Main" ref={bar}>
         <button
           aria-label={demo ? "Ask KAIRO, sign in required" : "Ask KAIRO"}
           className="ask"
@@ -1077,6 +1155,7 @@ export default function Home() {
               plan={plan}
               live={live}
               demo={demo}
+              saving={saving}
               logout={demo ? exitSample : logout}
               busy={busy}
               save={(next) => {
@@ -1121,8 +1200,8 @@ export default function Home() {
                     placeholder="Section name"
                   />
                 </label>
-                <button className="primary" disabled={busy}>
-                  Create section
+                <button className="primary" disabled={busy} aria-busy={saving}>
+                  {saving ? "Creating…" : "Create section"}
                 </button>
               </form>
             </>
@@ -1180,6 +1259,10 @@ export default function Home() {
                   e.preventDefault();
                   if (!draft.title.trim()) {
                     E("Enter a goal title.");
+                    return;
+                  }
+                  if (!draft.date) {
+                    E("Choose a date before saving.");
                     return;
                   }
                   if (editing.current !== rev.current) {
@@ -1319,22 +1402,17 @@ export default function Home() {
                   </div>
                 )}
                 <div className="split">
-                  <label>
-                    {draft.days.length ? "Start date" : "Date"}
-                    <input
-                      required
-                      type="date"
-                      disabled={
-                        !!existing?.days.length && existing.date < today
-                      }
-                      value={
-                        existing?.days.length && existing.date < today
-                          ? today
-                          : draft.date
-                      }
-                      onChange={(e) => G({ ...draft, date: e.target.value })}
-                    />
-                  </label>
+                  <DateField
+                    label={draft.days.length ? "Start date" : "Date"}
+                    today={today}
+                    disabled={!!existing?.days.length && existing.date < today}
+                    value={
+                      existing?.days.length && existing.date < today
+                        ? today
+                        : draft.date
+                    }
+                    change={(date) => G({ ...draft, date })}
+                  />
                   <ClockField
                     value={draft.time}
                     change={(time) => G({ ...draft, time })}
@@ -1393,8 +1471,8 @@ export default function Home() {
                 {existing && !!draft.days.length && (
                   <small>Routine changes apply from today forward.</small>
                 )}
-                <button className="primary" disabled={busy}>
-                  {busy ? "Saving…" : "Save goal"}
+                <button className="primary" disabled={busy} aria-busy={saving}>
+                  {saving ? "Saving…" : "Save goal"}
                 </button>
                 {existing && (
                   <button
